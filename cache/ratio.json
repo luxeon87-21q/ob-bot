@@ -1,13 +1,15 @@
 {
- "made": "2026-12-03T16:43:19.228048+00:00",
- "data_et": "2026-12-03 11:27",
- "today": "2026-12-03",
- "candidates": 0,
+ "made": "2026-12-17T19:14:30.833403+00:00",
+ "data_et": "2026-12-17 13:56",
+ "today": "2026-12-17",
+ "candidates": 4,
  "funnel": {
-  "stocks": 486,
-  "earn_window": 11,
-  "vol": 6,
-  "ivr_le": 2
+  "stocks": 662,
+  "earn_window": 34,
+  "vol": 24,
+  "iv_lt": 21,
+  "ivr_le": 4,
+  "both": 4
  },
  "params": {
   "days": [
@@ -25,5 +27,98 @@
   "delta_max": 8.0,
   "max_loss": 0.2
  },
- "rows": []
+ "rows": [
+  {
+   "ticker": "UNH",
+   "name": "UnitedHealth Group Incorporated",
+   "price": 346.18,
+   "earn": "2027-01-12",
+   "iv30": 0.3314,
+   "ivr": 23.3,
+   "ivs": "hv",
+   "vol": 53155,
+   "n_combos": 1,
+   "best": [
+    {
+     "e1": "2027-01-15",
+     "d1": 29,
+     "k1": 310.0,
+     "e2": "2027-02-19",
+     "d2": 64,
+     "k2": 260.0,
+     "bid1": 2.46,
+     "ask1": 2.54,
+     "bid2": 1.2,
+     "ask2": 1.36,
+     "credit": -0.12,
+     "credit_cons": -0.52,
+     "delta": 7.0,
+     "gamma": -0.56,
+     "vega": 14.0,
+     "theta": 6.3,
+     "margin": 10000,
+     "iv1": 0.3062,
+     "iv2": 0.3364,
+     "sb": 0.3595,
+     "m": 0.0,
+     "iv1_exit": 0.3595,
+     "iv2_exit": 0.3595,
+     "exit_days": 25,
+     "slip": 40,
+     "exp_base": 72,
+     "exp_rich": 72,
+     "exp_flat": 31,
+     "worst": -191,
+     "grid": [
+      -918,
+      -191,
+      332,
+      333,
+      109,
+      -14,
+      -47,
+      -52,
+      -52
+     ],
+     "ret": 0.7
+    }
+   ]
+  },
+  {
+   "ticker": "AA",
+   "name": "Alcoa Corporation",
+   "price": 35.03,
+   "earn": "2027-01-21",
+   "iv30": 0.449,
+   "ivr": 36.2,
+   "ivs": "hv",
+   "vol": 7044,
+   "n_combos": 0,
+   "best": []
+  },
+  {
+   "ticker": "GE",
+   "name": "GE Aerospace",
+   "price": 330.05,
+   "earn": "2027-01-21",
+   "iv30": 0.3196,
+   "ivr": 39.7,
+   "ivs": "hv",
+   "vol": 11802,
+   "n_combos": 0,
+   "best": []
+  },
+  {
+   "ticker": "TSM",
+   "name": "Taiwan Semiconductor Manufactur",
+   "price": 355.14,
+   "earn": "2027-01-14",
+   "iv30": 0.4456,
+   "ivr": 31.2,
+   "ivs": "hv",
+   "vol": 125836,
+   "n_combos": 0,
+   "best": []
+  }
+ ]
 }
