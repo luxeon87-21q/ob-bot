@@ -53,7 +53,8 @@ def test_options():
     e = dict(imp=6.0, base="2026-12-03", till="2026-12-04")
     assert one(dict(e, k="earn_sell"), [100, 100, 100, 104])["res"] == 2 and one(dict(e, k="earn_buy"), [100, 100, 100, 90])["res"] == 4
     r = dict(k="ratio", k1=95, k2=90, prem=0.5, margin=1000, till="2026-12-04", e2="2027-01-15")
-    assert one(r, [100, 99, 98, 97])["res"] == 5
+    e = one(r, [100, 99, 98, 97])
+    assert e["res"] == 5 and e["st"] == "est"                        # бида дальних путов нет — в среднее не идёт
     assert one(r, [100, 99, 98, 97], put_bid=lambda *a: 0.25)["res"] == 15
     assert one(r, [100, 95, 92, 85])["res"] == 5                       # −2·10 + 4·5 + 0,5
     assert one(p, [100, 50, 50, 50])["st"] == "done" and one(dict(p), [100, 99, 98, 97] )["st"] == "done"

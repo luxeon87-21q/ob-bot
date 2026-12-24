@@ -34,7 +34,7 @@
   const num = (v, d = 2) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d).replace('.', ',');
   const day = s => s ? s.slice(8, 10) + '.' + s.slice(5, 7) + '.' + s.slice(2, 4) : '—';
   const col = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
-  const ST = {done: 'завершена', open: 'в работе', wait: 'ждёт входа', nofill: 'не вошли', void: 'не считается'};
+  const ST = {done: 'завершена', open: 'в работе', wait: 'ждёт входа', nofill: 'не вошли', void: 'не считается', est: 'оценка снизу'};
   function plan(x) {
     const f = v => fmt(v);
     if (x.k === 'ob_new') return `лимит ${f(x.edge)}, стоп ${f(x.stop)}`;
@@ -71,7 +71,7 @@
     $('#jrBody').innerHTML = rows.slice(0, 500).map(x => { const u = (S[x.k] || {}).unit || '';
       return `<tr><td class="mono">${day(x.day)}</td><td><a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(x.t.replace(/-/g, '.'))}" target="_blank" rel="noopener"><b>${esc(x.t)}</b></a></td>
         <td>${esc((S[x.k] || {}).name || x.k)}</td><td class="mono hide-sm">${plan(x)}</td><td>${ST[x.st] || x.st}${x.st === 'done' ? ` <span class="time">${day(x.end)}</span>` : ''}</td>
-        <td class="r mono ${x.st === 'done' ? col(x.res) : ''}">${x.st === 'done' ? `<b>${num(x.res) + u}</b>` : x.now != null ? `<span class="time">сейчас ${num(x.now) + u}</span>` : '—'}</td></tr>`; }).join('')
+        <td class="r mono ${x.st === 'done' ? col(x.res) : ''}">${x.st === 'done' ? `<b>${num(x.res) + u}</b>` : x.st === 'est' ? `<span class="time">≥ ${num(x.res) + u}</span>` : x.now != null ? `<span class="time">сейчас ${num(x.now) + u}</span>` : '—'}</td></tr>`; }).join('')
       || '<tr><td colspan="6" class="empty">Под фильтр ничего не попало</td></tr>';
   }
   window.jrShow = async () => {
