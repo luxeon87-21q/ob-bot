@@ -43,6 +43,8 @@ import numpy as np
 import pandas as pd
 import requests
 
+import nyse
+
 BASE = Path(__file__).resolve().parent
 OUT_FILE = BASE / "cache" / "samurai.json"
 IV_FILE = BASE / "cache" / "iv_history.json"
@@ -539,9 +541,11 @@ def build_message(res: dict, top: int = 20) -> str:
 def slot_now(now: pd.Timestamp) -> Optional[str]:
     """Окна запуска по Нью-Йорку (пн–пт): утро 10:00–12:59, вечер 13:00–15:59.
     Окна широкие: GitHub часто запускает расписание с опозданием на часы, узкие окна он пропускал целиком."""
-    if now.weekday() >= 5:
+    if not nyse.is_open(now.date()):
         return None
     m = now.hour * 60 + now.minute
+    if nyse.is_half(now.date()) and m >= 780:      # сокращённый день: биржа закрылась в 13:00
+        return None
     if 600 <= m < 780:
         return "am"
     if 780 <= m < 960:

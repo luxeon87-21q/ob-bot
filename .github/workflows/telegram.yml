@@ -2,13 +2,14 @@ name: Команды Telegram
 
 on:
   schedule:
-    # каждый запуск слушает команды ~110 минут без перерыва (long polling), бот отвечает за секунды;
-    # запуски раз в час с запасом — следующий ждёт в очереди и стартует, когда закончится предыдущий
+    # каждый запуск ~5,5 часов слушает команды и вовремя запускает проверки (scheduler.py), а в конце сам
+    # запускает следующий; cron раз в час — запасной, если цепочка прервётся
     - cron: '7 * * * *'
   workflow_dispatch: {}
 
 permissions:
   contents: write
+  actions: write      # запускать проверки (scheduler.py)
 
 concurrency:
   group: telegram
@@ -20,7 +21,7 @@ env:
 jobs:
   commands:
     runs-on: ubuntu-latest
-    timeout-minutes: 125
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,10 +31,11 @@ jobs:
       - name: Обработать команды боту
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "ob-bot"
           git config user.email "ob-bot@users.noreply.github.com"
-          python tg.py --loop 110
+          python tg.py --loop 330
       - name: Сохранить настройки
         run: |
           git config user.name "ob-bot"
@@ -46,3 +48,8 @@ jobs:
             git pull --rebase --autostash -X theirs && git push && break
             sleep 5
           done
+      - name: Запустить следующую смену
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run telegram.yml --ref main -R "$GITHUB_REPOSITORY"

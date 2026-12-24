@@ -20,6 +20,7 @@ import pandas as pd
 
 import bot
 import data
+import nyse
 import tg
 import trader
 import web
@@ -31,16 +32,7 @@ log = logging.getLogger("ob_bot.site")
 
 def expected_last_bar(now: pd.Timestamp) -> pd.Timestamp:
     """Время открытия последней 4H свечи, которая уже закрылась (с запасом 10 минут на задержку Yahoo)."""
-    day = now.normalize()
-    for back in range(0, 10):
-        d = day - pd.Timedelta(days=back)
-        if d.weekday() >= 5:
-            continue
-        for h, m, dur in ((13, 30, 150), (9, 30, 240)):
-            start = d + pd.Timedelta(hours=h, minutes=m)
-            if start + pd.Timedelta(minutes=dur + 10) <= now:
-                return start
-    return day
+    return pd.Timestamp(nyse.last_bar(now.to_pydatetime(), 10) or now.normalize())
 
 
 def nothing_new() -> bool:

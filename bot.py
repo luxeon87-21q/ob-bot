@@ -28,6 +28,7 @@ import pandas as pd
 import requests
 
 import data
+import nyse
 from order_blocks import Event, detect
 import options
 import trader
@@ -511,9 +512,7 @@ def next_run(now: pd.Timestamp, delay_min: int) -> pd.Timestamp:
     day = now.normalize()
     for d in range(0, 8):
         base = day + pd.Timedelta(days=d)
-        if base.weekday() >= 5:
-            continue
-        for hm in ((13, 30), (16, 0)):
+        for _, hm in nyse.bars(base.date()):
             t = base + pd.Timedelta(hours=hm[0], minutes=hm[1] + delay_min)
             if t > now:
                 return t

@@ -424,17 +424,17 @@ def send_parts(token: str, cid: str, sub: dict, parts) -> bool:
                 r = api(token, "sendMessage", chat_id=cid, text=part, parse_mode="HTML",
                         disable_web_page_preview=True)
                 delivered = True
-                log.info("→ %s (%s): сообщение %s", cid, sub.get("name", ""), r.get("message_id"))
+                log.info("→ подписчик …%s: сообщение %s", cid[-3:], r.get("message_id"))   # журнал публичный
                 break
             except Exception as e:
                 msg = str(e)
                 if "blocked" in msg or "deactivated" in msg or "chat not found" in msg:
-                    log.info("подписчик %s недоступен: %s", cid, msg)
+                    log.info("подписчик …%s недоступен: %s", cid[-3:], msg)
                     break
                 if "Too Many Requests" in msg:
                     time.sleep(5 * (attempt + 1))
                 else:
-                    log.warning("sendMessage %s: %s", cid, msg)
+                    log.warning("sendMessage …%s: %s", cid[-3:], msg.replace(token, "***"))
                     time.sleep(1)
         ok = ok and delivered
         time.sleep(0.05)          # лимит Telegram ~30 сообщений/сек
@@ -475,12 +475,18 @@ def commit_settings() -> None:
 def loop(token: str, minutes: float) -> None:
     """Бот отвечает на команды почти сразу: long polling Telegram в течение minutes минут.
     Раньше команды обрабатывались только при запуске по расписанию, а GitHub запускал его раз в несколько часов."""
+    import scheduler
+    sched = scheduler.Scheduler()
     end = time.time() + minutes * 60
     last_pull = 0.0
     while time.time() < end - 60:
         if time.time() - last_pull > 300:           # свежие данные для /earnings, /fund и т.п.
             _git("pull", "-q", "--rebase", "--autostash", "-X", "theirs")
             last_pull = time.time()
+        try:
+            sched.tick()
+        except Exception as e:                       # планировщик не должен мешать командам
+            log.warning("планировщик: %s", e)
         try:
             process_updates(token, poll=50)
         except Exception as e:

@@ -11,7 +11,12 @@ on:
     branches: [main]
     # run_now.txt — «запустить проверку сейчас» (GitHub часто пропускает запуски по расписанию)
     paths: ['trader.py', 'static/trader.js', '.github/workflows/scan.yml', 'run_now.txt']
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      auto:
+        description: 'Запуск планировщиком бота: как по расписанию'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -61,7 +66,7 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python build_site.py ${{ github.event_name == 'schedule' && '--if-new' || '' }}
+        run: python build_site.py ${{ (github.event_name == 'schedule' || inputs.auto) && '--if-new' || '' }}
 
       - name: Сохранить кэш свечей
         if: always() && steps.scan.outputs.skip != 'true'
@@ -92,4 +97,10 @@ jobs:
           path: site
       - id: deployment
         if: steps.scan.outputs.skip != 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # GitHub Pages иногда отвечает ошибкой — вторая попытка через минуту
+      - if: steps.scan.outputs.skip != 'true' && steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - if: steps.scan.outputs.skip != 'true' && steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

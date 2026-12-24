@@ -8,6 +8,10 @@ on:
     - cron: '40 14 * * 1,5'
   workflow_dispatch:
     inputs:
+      auto:
+        description: 'Запуск планировщиком бота: как по расписанию'
+        type: boolean
+        default: false
       telegram:
         description: 'Разослать результат подписчикам в Telegram'
         type: boolean
@@ -48,7 +52,7 @@ jobs:
       - name: Поиск сезонных окон
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: python seasonal.py ${{ github.event_name == 'schedule' && '--if-new' || '' }} ${{ github.event_name == 'workflow_dispatch' && !inputs.telegram && '--no-tg' || '' }}
+        run: python seasonal.py ${{ (github.event_name == 'schedule' || inputs.auto) && '--if-new' || '' }} ${{ github.event_name == 'workflow_dispatch' && !inputs.telegram && !inputs.auto && '--no-tg' || '' }}
 
       - name: Сохранить кэш дневных свечей
         if: always()

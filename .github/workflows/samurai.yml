@@ -8,6 +8,10 @@ on:
     - cron: '5,35 14-20 * * 1-5'
   workflow_dispatch:
     inputs:
+      auto:
+        description: 'Запуск планировщиком бота: как по расписанию'
+        type: boolean
+        default: false
       telegram:
         description: 'Разослать результат подписчикам в Telegram'
         type: boolean
@@ -67,14 +71,14 @@ jobs:
             git add -f cache/optscreen_test.json; git commit -m "Опционы: проверка тикеров [skip ci]" || true
             for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break; sleep 5; done
           else
-            python optscreen.py ${{ github.event_name == 'schedule' && '--slot' || '' }}
+            python optscreen.py ${{ (github.event_name == 'schedule' || inputs.auto) && '--slot' || '' }}
           fi
 
       - name: Самурай (ТЗ) — из выгрузки, Telegram
         if: steps.scan.outputs.skip != 'true'
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: python samurai.py --from-dataset ${{ github.event_name == 'workflow_dispatch' && !inputs.telegram && '--no-tg' || '' }}
+        run: python samurai.py --from-dataset ${{ github.event_name == 'workflow_dispatch' && !inputs.telegram && !inputs.auto && '--no-tg' || '' }}
 
       - name: Пут-ратио под отчёт — поиск страйков
         if: steps.scan.outputs.skip != 'true'

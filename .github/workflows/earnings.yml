@@ -13,6 +13,10 @@ on:
     paths: ['earnings.py', '.github/workflows/earnings.yml']
   workflow_dispatch:
     inputs:
+      auto:
+        description: 'Запуск планировщиком бота: как по расписанию'
+        type: boolean
+        default: false
       telegram:
         description: 'Разослать список подписчикам в Telegram'
         type: boolean
@@ -64,7 +68,7 @@ jobs:
             git add -f cache/earnings_test.json; git commit -m "Отчёты: проверка тикеров [skip ci]" || true
             for i in 1 2 3; do git pull --rebase --autostash -X theirs && git push && break; sleep 5; done
           else
-            python earnings.py ${{ github.event_name == 'schedule' && '--if-new' || '' }} ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.telegram)) && '--no-tg' || '' }}
+            python earnings.py ${{ (github.event_name == 'schedule' || inputs.auto) && '--if-new' || '' }} ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.telegram && !inputs.auto)) && '--no-tg' || '' }}
           fi
 
       - name: Сохранить результат

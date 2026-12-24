@@ -259,7 +259,7 @@ def details(ticker: str, d_cal: date, today: date) -> dict:
     events = events[-HIST_MAX:]
 
     hist = tk.history(period="11y", interval="1d", auto_adjust=False)
-    closes = hist["Close"] if hist is not None and not hist.empty else pd.Series(dtype=float)
+    closes = hist["Close"].dropna() if hist is not None and not hist.empty else pd.Series(dtype=float)
     spot = float(closes.iloc[-1]) if len(closes) else None
     moves = reaction_moves(closes, events)
     rec.update(price=round(spot, 2) if spot else None, moves=moves[-12:])
