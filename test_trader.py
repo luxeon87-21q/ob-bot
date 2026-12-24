@@ -112,3 +112,20 @@ def test_tg_line():
               hist=dict(target=3, stop=4, n=26))
     assert trader.tg_line(tm) == "🎲 вход 67% · цель раньше стопа 44% (безубыток 33%) · история 3 из 7 · склоняется к цели"
     assert trader.tg_line(None) == ""
+
+
+def test_target_not_counted_on_limit_fill_bar():
+    """Свеча входа по лимиту: максимум мог быть до входа, цель в ней не засчитывается."""
+    from types import SimpleNamespace as N
+    import pandas as pd
+    import trader
+    n = 40
+    ix = pd.date_range("2026-01-05 09:30", periods=n, freq="4h", tz="America/New_York")
+    df = pd.DataFrame(dict(open=101.0, high=101.5, low=100.5, close=101.0, volume=1.0), index=ix)
+    # свеча 3: сначала высоко (105 — выше цели 102), затем вниз к входу 100; потом цена стоит у 100,5
+    df.iloc[3, :4] = [104, 105, 99.8, 100.5]
+    df.iloc[4:, :4] = [100.5, 100.9, 100.2, 100.5]
+    ob = N(side="bull", top=100.0, btm=99.0)
+    ev = [N(type="formed", ob=ob, bar_idx=1, close=101.0)]
+    h = trader.replay_history(df, ev, dict(type="formed", side="bull"), 35)
+    assert h["filled"] == 1 and h["target"] == 0 and h["open"] == 1

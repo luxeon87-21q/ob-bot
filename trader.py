@@ -119,13 +119,13 @@ def simulate(df: pd.DataFrame, idx: int, plan: dict, replays: int = REPLAYS, hor
         act = ~done
         if long:
             new_fill = act & ~filled & (l <= entry)
-            # бар, на котором вошли: стоп считаем, цель — только если стоп не задет
+            # бар, на котором вошли по лимиту: стоп считаем, цель — нет (максимум мог быть ДО входа)
             hit_stop = act & (filled | new_fill) & (l <= stop)
-            hit_tgt = act & (filled | new_fill) & (h >= target) & ~hit_stop
+            hit_tgt = act & filled & (h >= target) & ~hit_stop
         else:
             new_fill = act & ~filled & (h >= entry)
             hit_stop = act & (filled | new_fill) & (h >= stop)
-            hit_tgt = act & (filled | new_fill) & (l <= target) & ~hit_stop
+            hit_tgt = act & filled & (l <= target) & ~hit_stop
         filled |= new_fill
         out[hit_stop] = 2
         res[hit_stop] = -1.0
@@ -193,7 +193,8 @@ def replay_history(df: pd.DataFrame, events: list, ev: dict, idx: int, r_mult: f
                 if (l_[j] <= pl["stop"]) if long else (h_[j] >= pl["stop"]):
                     o, rr = 2, -1.0
                     break
-                if (h_[j] >= pl["target"]) if long else (l_[j] <= pl["target"]):
+                # свеча входа по лимиту: максимум мог быть до входа — цель не засчитываем
+                if not nf and ((h_[j] >= pl["target"]) if long else (l_[j] <= pl["target"])):
                     o, rr = 1, pl["r"]
                     break
         if not filled:
