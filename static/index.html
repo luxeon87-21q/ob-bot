@@ -268,8 +268,9 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
       <button data-v="hammer">Хаммер</button>
       <button data-v="samurai">Самурай</button>
       <button data-v="ratio" title="Пут-ратио диагональ под отчёт: −2 ближних пута / +4 дальних ниже, поиск страйков и калькулятор">Пут-ратио</button>
-      <button data-v="ma200" title="Своя скользящая: средняя, от которой акция исторически отскакивает, и подход цены к ней">Скользящие</button>
+      <button data-v="ma200" title="Откаты к растущей средней: недели — все, дни и месяцы — только средние с отскоками ≥ 60%">Скользящие</button>
       <button data-v="trader" title="Time Machine по ордер-блокам, статистика правила OB, сканер сетапов, новости, калькулятор риска">Трейдер</button>
+      <button data-v="journal" title="Чем закончились идеи бота: средний итог по каждому сканеру">Журнал</button>
       <button data-v="chart">График</button>
       <a href="options.html" class="navlink" title="Скринер опционов: продажа путов с фильтрами и сохранёнными сканами">Опционы ↗</a>
     </nav>
@@ -650,6 +651,7 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
   </section>
 
   <!-- СВОЯ СКОЛЬЗЯЩАЯ -->
+  <section class="view" id="v-journal"></section>
   <section class="view" id="v-ma200">
     <div class="toolbar">
       <span class="switch on" id="maZone" role="switch" aria-checked="true" title="Только акции, где цена сейчас не дальше 1,5 ATR над своей средней (или под ней не глубже 1 ATR)"><i></i>Только у средней (≤ 1,5 ATR)</span>
@@ -675,7 +677,7 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
         <thead><tr>
           <th data-ak="ticker">Тикер</th>
           <th data-ak="tf">ТФ</th>
-          <th data-ak="ma" title="Средняя, от которой акция исторически отскакивала чаще всего">Своя MA</th>
+          <th data-ak="ma" title="Растущая средняя, к которой подошла цена. ★ — «своя»: самая надёжная по прошлым отскокам">Средняя</th>
           <th data-ak="price" class="r">Цена</th>
           <th data-ak="dist_atr" class="r" title="Расстояние от цены до средней в ATR (минус — цена под средней)">До MA, ATR</th>
           <th data-ak="dist_pct" class="r hide-sm">До MA, %</th>
@@ -689,9 +691,9 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
       </table>
     </div>
     <div class="hint">Для каждой акции перебираются EMA и SMA 100, 150 и 200 на неделях и днях, EMA и SMA 20 и 40 — на месяцах (с поправкой на дивиденды). Касание — минимум свечи дошёл до растущей средней (ближе 0,25 ATR), а перед этим цена закрывалась выше неё;
-      отскок — после касания цена выросла на 2 ATR раньше, чем закрылась ниже MA − 1 ATR; пробоем считается и такое закрытие гэпом или сползанием без касания. Показываются все средние, от которых отскоков ≥ 60% (минимум 4 касания на неделях и месяцах, 5 на днях), ★ — самая надёжная.
+      отскок — после касания цена выросла на 2 ATR раньше, чем закрылась ниже MA − 1 ATR; пробоем считается и такое закрытие гэпом или сползанием без касания. На неделях показываются все растущие средние (от 4 прошлых касаний): проверка на истории показала, что доля прошлых отскоков результат не улучшает, поэтому она — справка. На днях и месяцах — только средние с отскоками ≥ 60% (от 5 и 4 касаний). ★ — самая надёжная из таких.
       Закономерность должна действовать сейчас: средняя растёт, а цена последние полгода (на месяцах — год) ≥ 70% времени закрывалась над ней.
-      Сигнал — цена сейчас не дальше 1,5 ATR над своей средней. ATR(14) того же таймфрейма. Все акции США от $5 и $5 млн оборота в день + крупные ETF, OI опционов ≥ 1000. Считается по будням после закрытия.
+      Сигнал — цена сейчас не дальше 1,5 ATR над средней. ATR(14) того же таймфрейма. Все акции США от $5 и $5 млн оборота в день + крупные ETF, OI опционов ≥ 1000. Считается по будням после закрытия.
       OB — у средней есть бычий ордер-блок (Smart Money Concepts) того же таймфрейма; при наведении на тикер — график TradingView и список действующих OB. NEW — подошла к средней в последнем прогоне (в Telegram приходят только такие). Тикер открывает TradingView нужного таймфрейма.</div>
   </section>
 
@@ -804,6 +806,7 @@ function staticPath(p) {
   if (p.startsWith('/api/earnings')) return 'data/earnings.json';
   if (p.startsWith('/api/fund')) return 'data/fund.json';
   if (p.startsWith('/api/trader')) return 'data/trader.json';
+  if (p.startsWith('/api/journal')) return 'data/journal.json';
   if (p.startsWith('/api/rsidiv_test')) return 'data/rsidiv_test.json';
   if (p.startsWith('/api/hammer')) return 'data/hammer.json';
   if (p.startsWith('/api/chart/')) return 'data/chart/' + p.slice(11) + '.json';
@@ -841,13 +844,14 @@ function show(v) {
   if (v === 'chart') requestAnimationFrame(chartDraw);
   if (v === 'market') requestAnimationFrame(renderMarketCharts);
   if (v === 'trader' && window.trShow) window.trShow();
+  if (v === 'journal' && window.jrShow) window.jrShow();
 }
 $$('#tabs button').forEach(b => b.onclick = () => { location.hash = b.dataset.v; });
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('chart/')) { show('chart'); loadChart(h.slice(6)); }
   else if (h.startsWith('fund/')) { show('fund'); loadFund(h.slice(5)); }
-  else show(['signals', 'market', 'earnings', 'fund', 'wolfe', 'rsidiv', 'screener', 'season', 'hammer', 'samurai', 'ratio', 'ma200', 'trader', 'chart'].includes(h) ? h : 'signals');
+  else show(['signals', 'market', 'earnings', 'fund', 'wolfe', 'rsidiv', 'screener', 'season', 'hammer', 'samurai', 'ratio', 'ma200', 'trader', 'journal', 'chart'].includes(h) ? h : 'signals');
 }
 window.addEventListener('hashchange', route);
 const openChart = t => { location.hash = 'chart/' + t; };
@@ -2178,5 +2182,6 @@ loadAll(); refreshStatus(); route();
 setInterval(refreshStatus, STATIC ? 30000 : 4000);
 </script>
 <script src="trader.js"></script>
+<script src="journal.js"></script>
 </body>
 </html>

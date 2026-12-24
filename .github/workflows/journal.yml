@@ -1,0 +1,112 @@
+name: Журнал идей (по будням, сводка в субботу)
+
+on:
+  schedule:
+    # основной запуск — планировщик бота (scheduler.py); cron запасной
+    - cron: '30 1 * * 2-6'
+    - cron: '30 12 * * 6'
+  push:
+    branches: [main]
+    paths: ['journal.py', '.github/workflows/journal.yml']
+  workflow_dispatch:
+    inputs:
+      auto:
+        description: 'Запуск планировщиком бота: как по расписанию'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: journal
+  cancel-in-progress: false
+
+env:
+  TG_STATE_KEY: ${{ secrets.TG_STATE_KEY }}   # ключ шифрования cache/tg_settings.enc
+
+jobs:
+  journal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # идеи берутся из истории файлов cache/*.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Кэш свечей
+        uses: actions/cache/restore@v4
+        with:
+          path: cache/bars
+          key: bars-${{ github.run_id }}
+          restore-keys: bars-
+      - name: Итоги идей
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        # сводку в Telegram — только в субботу (по Нью-Йорку) и не чаще раза в неделю
+        run: |
+          W=""
+          if [ "${{ github.event_name }}" != "push" ] && [ "$(TZ=America/New_York date +%u)" = "6" ]; then W="--weekly"; fi
+          python journal.py $W
+      - name: Сохранить результат
+        run: |
+          git config user.name "ob-bot"
+          git config user.email "ob-bot@users.noreply.github.com"
+          git add -f cache/journal.json
+          git commit -m "Журнал $(date -u +'%Y-%m-%d') [skip ci]" || echo "без изменений"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs && git push && break
+            sleep 5
+          done
+
+  deploy:
+    needs: journal
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: scan
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Кэш свечей
+        uses: actions/cache/restore@v4
+        with:
+          path: cache/bars
+          key: bars-${{ github.run_id }}
+          restore-keys: bars-
+
+      - name: Выгрузка опционов (из кэша)
+        uses: actions/cache/restore@v4
+        with:
+          path: cache/optscreen.json
+          key: optscreen-${{ github.run_id }}
+          restore-keys: optscreen-
+
+      - name: Сборка сайта
+        run: python build_site.py --site-only
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -59,6 +59,12 @@ def due(now: datetime) -> list:
                     out.append((wf, today))
         if d.weekday() in (0, 4) and hm >= 490 and _load("seasonal.json").get("today") != today:
             out.append(("seasonal.yml", today))
+    if nyse.is_open(d) and hm >= (900 if nyse.is_half(d) else 1050) and _load("journal.json").get("last_day") != today:
+        ma = _load("ma200.json")                      # журнал — после скользящих (но не ждём их вечно)
+        if hm >= 1200 or (ma.get("today") == today and ma.get("after_close")):
+            out.append(("journal.yml", today))
+    if d.weekday() == 5 and hm >= 300 and _load("journal.json").get("sent") != "%d-%02d" % d.isocalendar()[:2]:
+        out.append(("journal.yml", today))            # суббота: недельная сводка
     if d.weekday() == 5 and hm >= 190:
         fri = (d - timedelta(days=1)).isoformat()
         if (_load("hammer.json").get("week") or "") < fri:

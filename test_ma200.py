@@ -97,3 +97,20 @@ if __name__ == "__main__":
         if k.startswith("test_"):
             f()
             print("ok", k)
+
+
+def test_weekly_keeps_all_rising_averages():
+    """Недели: слабая история отскоков не отсекает среднюю (own=False), на днях — отсекает; ★ только у «своих»."""
+    r = np.random.default_rng(5)
+    seen = 0
+    for k in range(60):
+        c = 50 * np.exp(np.cumsum(r.normal(0.002, 0.03, 700)))
+        o = np.r_[50, c[:-1]]
+        df = pd.DataFrame(dict(open=o, high=np.maximum(o, c) * 1.01, low=np.minimum(o, c) * 0.99, close=c, volume=1.0),
+                          index=pd.date_range("2013-01-04", periods=700, freq="W-FRI"))
+        P = ma200.Params()
+        w = ma200.evaluate(df, P, "W")
+        seen += sum(not x["own"] for x in w)
+        assert all(x["own"] == (x["win"] >= P.min_win) for x in w) and all(x["own"] for x in w if x["best"])
+        assert all(x["own"] for x in ma200.evaluate(df, P, "D"))
+    assert seen > 0

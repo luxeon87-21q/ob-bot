@@ -32,6 +32,7 @@ def cache(tmp_path, monkeypatch):
     put("market.json", today="2026-12-23", after_close=True)
     put("seasonal.json", today="2026-12-21")
     put("hammer.json", week="2026-12-18")
+    put("journal.json", last_day="2026-12-23", sent="2026-51")
     return put
 
 
@@ -88,3 +89,13 @@ def test_retry_limit(cache, monkeypatch):
         s.tick(at("2026-12-24T13:50"))
         clock[0] += 60
     assert calls == ["scan.yml"] * scheduler.MAX_TRIES
+
+
+def test_journal_after_ma_and_weekly(cache):
+    assert "journal.yml" not in names("2026-12-24T17:00")                 # скользящие ещё не посчитаны
+    cache("ma200.json", today="2026-12-24", after_close=True)
+    assert "journal.yml" in names("2026-12-24T17:00")
+    cache("journal.json", last_day="2026-12-24", sent="2026-51")
+    assert "journal.yml" not in names("2026-12-24T17:00") and "journal.yml" in names("2026-12-26T05:30")
+    cache("journal.json", last_day="2026-12-24", sent="2026-52")
+    assert "journal.yml" not in names("2026-12-26T05:30")

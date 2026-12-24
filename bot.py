@@ -81,7 +81,7 @@ def settings():
         rsidiv_max_bars=cfg("RSIDIV_MAX_BARS", 15, int),
         rsidiv_tickers=cfg("RSIDIV_TICKERS", ""),        # свой список ETF через запятую (пусто — rsidiv.ETFS)
         rsidiv_stocks=cfg("RSIDIV_STOCKS", True, bool),  # плюс акции из основного списка (S&P 500, Nasdaq-100, свои)
-        tg_bear=cfg("TG_BEAR", False, bool),            # медвежьи OB в Telegram (на сайте есть всегда)
+        tg_bear=cfg("TG_BEAR", False, bool),            # медвежьи OB и Вульф в Telegram (на сайте есть всегда)
         tg_first_touch=cfg("TG_FIRST_TOUCH", True, bool),  # в Telegram — только первое касание зоны
         oi_min=cfg("OI_MIN", options.OI_MIN, int),    # фильтр OB по открытому интересу опционов (0 — выкл)
     )

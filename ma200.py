@@ -45,6 +45,7 @@ BASE = Path(__file__).resolve().parent
 OUT_FILE = BASE / "cache" / "ma200.json"
 SENT_FILE = BASE / "cache" / "ma200_sent.json"
 ET = "America/New_York"
+WEEK_ALL = "_week_all"
 TFS = ("W", "D", "M")
 MAS = [(k, n) for n in (100, 150, 200) for k in ("EMA", "SMA")]
 MAS_TF = {"W": MAS, "D": MAS, "M": [(k, n) for n in (20, 40) for k in ("EMA", "SMA")]}
@@ -75,7 +76,7 @@ class Params:
     min_touch_d: int = 5
     min_touch_m: int = 4
     debug: int = 0            # 1 — вернуть и отвергнутые (для проверки тикеров)
-    min_win: float = 0.6
+    min_win: float = 0.6       # «своя» средняя: доля отскоков (на неделях — только справка, см. evaluate)
     min_above: float = 0.7    # сейчас: доля закрытий над средней за последние 26 недель / 60 дней
     years: int = 21
     min_price: float = 5.0
@@ -214,7 +215,10 @@ def evaluate(df: pd.DataFrame, P: Params, tf: str, closed: Optional[int] = None)
     L, S = TFP[tf]["recent"], TFP[tf]["slope"]
     for n, b in sorted(by_len.items()):
         m = b["ma"]
-        if b["win"] < P.min_win:
+        # Проверка на истории: на неделях доля прошлых отскоков результат не улучшает,
+        # поэтому там показываем все откаты к растущей средней, а долю — справкой (own).
+        own = b["win"] >= P.min_win
+        if not own and tf != "W":
             rej.append(f"{b['kind']}{n}: отскоков {b['win']:.0%}")
             continue
         with np.errstate(invalid="ignore"):
@@ -235,9 +239,11 @@ def evaluate(df: pd.DataFrame, P: Params, tf: str, closed: Optional[int] = None)
                         bars_avg=round(float(np.mean([t["bars"] for t in ok])), 1) if ok else None,
                         depth_med=round(float(np.median([t["depth"] for t in done])), 2),
                         last=[[t["date"], t["ok"], t["rise"]] for t in b["touches"][-6:]],
-                        above=round(above_share, 2), others=cands, bar=str(df.index[-1].date()), best=False))
+                        above=round(above_share, 2), own=own, others=cands, bar=str(df.index[-1].date()), best=False))
     if out:
-        max(out, key=lambda r: (r["score"], r["n"]))["best"] = True
+        mine = [r for r in out if r["own"]]
+        if mine:
+            max(mine, key=lambda r: (r["score"], r["n"]))["best"] = True
     elif P.debug:
         return [dict(rejected="; ".join(rej) or "мало касаний", others=cands)]
     return out
@@ -378,12 +384,14 @@ def key_of(r: dict) -> str:
 
 def build_message(res: dict, rows: List[dict], top: int = 40) -> str:
     P = res["params"]
-    lines = ["📈 <b>Своя скользящая: цена подошла к средней</b>",
-             f"<i>Средняя, от которой акция исторически отскакивала (EMA/SMA 100–200), цена ближе "
-             f"{P['zone_atr']:g} ATR. «Отскоки» — сколько касаний из скольких закончились ростом на "
-             f"{P['bounce_atr']:g} ATR.</i>"]
+    lines = ["📈 <b>Откат к растущей средней</b>",
+             f"<i>Цена подошла ближе {P['zone_atr']:g} ATR. На неделях — любая растущая EMA/SMA 100–200, на днях и "
+             f"месяцах — только «своя» (отскоков ≥ {P['min_win']:.0%}). «Отскоки» — сколько касаний из скольких "
+             f"закончились ростом на {P['bounce_atr']:g} ATR; это справка, а не вероятность.</i>"]
     for tf in TFS:
-        rs = sorted([r for r in rows if r["tf"] == tf], key=lambda r: (-r["win"], r["dist_atr"]))
+        rs = sorted([r for r in rows if r["tf"] == tf], key=lambda r: abs(r["dist_atr"]))
+        seen = set()                                # по одной, ближайшей к цене, средней на акцию
+        rs = [r for r in rs if not (r["ticker"] in seen or seen.add(r["ticker"]))]
         if not rs:
             continue
         lines += ["", f"<b>{TF_NAME[tf]}</b>"]
@@ -447,6 +455,11 @@ def main():
     res = run(P, tickers, now)
     res["after_close"] = (now.hour, now.minute) >= (16, 15)
     sent = {} if a.tickers else load_sent()
+    if not a.tickers and WEEK_ALL not in sent:      # первый прогон «все недельные откаты»: уже идущие не рассылаем
+        for r in res["rows"]:
+            if r["zone"] and not r["own"]:
+                sent.setdefault(key_of(r), res["today"])
+        sent[WEEK_ALL] = res["today"]
     for r in res["rows"]:
         r["new"] = r["zone"] and key_of(r) not in sent
     out = BASE / a.out if a.out else OUT_FILE

@@ -63,6 +63,7 @@ COMMANDS = [
     {"command": "earnings", "description": "Отчёты сегодня: заложенный ход против истории"},
     {"command": "earnings_daily", "description": "Отчёты — рассылка после открытия (по будням): вкл / выкл"},
     {"command": "fund", "description": "Компания: выручка, маржа, EPS — /fund AMD"},
+    {"command": "journal", "description": "Недельные итоги идей вкл/выкл"},
     {"command": "settings", "description": "Текущие настройки"},
     {"command": "stop", "description": "Отписаться от сигналов"},
 ]
@@ -151,7 +152,7 @@ def mode_text(sub: dict) -> str:
         ob = "📦 Ордер-блоки: <b>только новые бычьи</b>"
     else:
         ob = "📦 Ордер-блоки: <b>бычьи</b> — новые и первое касание зоны"
-    wv = ("🌊 Волны Вульфа: <b>включены</b>" if sub.get("wolfe", True)
+    wv = ("🌊 Волны Вульфа (бычьи): <b>включены</b>" if sub.get("wolfe", True)
           else "🌊 Волны Вульфа: <b>выключены</b> (включить — /wolfe)")
     dv = ("📉📈 Дивергенция RSI(9) 4H: <b>включена</b>" if sub.get("rsidiv", True)
           else "📉📈 Дивергенция RSI: <b>выключена</b> (включить — /rsi)")
@@ -161,20 +162,22 @@ def mode_text(sub: dict) -> str:
           else "🔨 Хаммер + бабочка: <b>выключен</b> (включить — /hammer)")
     sm = ("🗡 Самурай — продажа путов (2 раза в день): <b>включён</b>" if sub.get("samurai", True)
           else "🗡 Самурай: <b>выключен</b> (включить — /samurai)")
-    ma = ("📈 Своя скользящая — подход цены к средней (по будням): <b>включена</b>" if sub.get("ma200", True)
-          else "📈 Своя скользящая: <b>выключена</b> (включить — /ma200)")
+    ma = ("📈 Откаты к растущей средней (по будням): <b>включены</b>" if sub.get("ma200", True)
+          else "📈 Откаты к средней: <b>выключены</b> (включить — /ma200)")
     mk = ("🧭 Панель рынка — широта, термометр, компоненты SPX у средних (по будням): <b>включена</b>" if sub.get("market", True)
           else "🧭 Панель рынка: <b>выключена</b> (включить — /market)")
     er = ("📊 Отчёты — рассылка после открытия (по будням): <b>включена</b>" if sub.get("earnings", True)
           else "📊 Отчёты: <b>выключены</b> (включить — /earnings_daily)")
-    return ob + "\n" + wv + "\n" + dv + "\n" + se + "\n" + hm + "\n" + sm + "\n" + ma + "\n" + mk + "\n" + er
+    jr = ("📒 Журнал идей — итоги раз в неделю (сб): <b>включён</b>" if sub.get("journal", True)
+          else "📒 Журнал идей: <b>выключен</b> (включить — /journal)")
+    return "\n".join((ob, wv, dv, se, hm, sm, ma, mk, er, jr))
 
 
 HELP = ("\n\nКоманды:\n/only_new — бычьи ордер-блоки: только новые\n/all — бычьи ордер-блоки: новые + первое касание\n(медвежьи и повторные касания — на сайте)\n"
         "/ob — ордер-блоки вкл/выкл\n/wolfe — волны Вульфа вкл/выкл\n/rsi — дивергенция RSI вкл/выкл\n"
         "/season — сезонность вкл/выкл\n/hammer — хаммер + бабочка вкл/выкл\n"
-        "/samurai — самурай (продажа путов) вкл/выкл\n/ma200 — своя скользящая вкл/выкл\n/market — панель рынка вкл/выкл\n"
-        "/earnings — отчёты сегодня: заложенный ход против истории\n/earnings_daily — рассылка по отчётам вкл/выкл\n"
+        "/samurai — самурай (продажа путов) вкл/выкл\n/ma200 — откаты к средней вкл/выкл\n/market — панель рынка вкл/выкл\n"
+        "/earnings — отчёты сегодня: заложенный ход против истории\n/earnings_daily — рассылка по отчётам вкл/выкл\n/journal — недельные итоги идей вкл/выкл\n"
         "/fund AMD — компания: выручка, маржа, EPS\n"
         "/settings — текущие настройки\n/stop — отписаться\n\n🌐 Сайт: " + SITE_URL)
 
@@ -316,7 +319,7 @@ def process_updates(token: str, poll: int = 0) -> dict:
                 reply = "Вы и так не подписаны. Подписаться — /start"
         elif cmd in ("/only_new", "/onlynew", "/new", "/all", "/все", "/settings", "/status",
                      "/wolfe", "/вульф", "/rsi", "/дивергенция", "/ob", "/season", "/сезон", "/hammer", "/хаммер", "/samurai", "/самурай", "/ma200",
-                     "/market", "/рынок", "/earnings", "/отчёты", "/отчеты", "/earnings_daily"):
+                     "/market", "/рынок", "/earnings", "/отчёты", "/отчеты", "/earnings_daily", "/journal", "/журнал"):
             if not sub:
                 reply = "Сначала подпишитесь — /start"
             elif cmd in ("/settings", "/status"):
@@ -343,6 +346,9 @@ def process_updates(token: str, poll: int = 0) -> dict:
                 reply = "✅ Готово.\n" + mode_text(sub)
             elif cmd in ("/market", "/рынок"):
                 sub["market"] = not sub.get("market", True)
+                reply = "✅ Готово.\n" + mode_text(sub)
+            elif cmd in ("/journal", "/журнал"):
+                sub["journal"] = not sub.get("journal", True)
                 reply = "✅ Готово.\n" + mode_text(sub)
             elif cmd in ("/hammer", "/хаммер"):
                 sub["hammer"] = not sub.get("hammer", True)

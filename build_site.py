@@ -58,6 +58,9 @@ def build(s: dict, telegram: bool, site_only: bool = False) -> None:
         found = bot.for_telegram(found, s.get("tg_bear", False), s.get("tg_first_touch", True))
         msg_all = bot.build_message(found, s.get("oi_min", 0))
         msg_new = bot.build_message(bot.only_new(found), s.get("oi_min", 0))
+        if not s.get("tg_bear", False):         # медвежьи волны на истории убыточны — только на сайте
+            found_w = {t: [e for e in evs if e.w.side == "bull"] for t, evs in (found_w or {}).items()}
+            found_w = {t: evs for t, evs in found_w.items() if evs}
         msg_wolfe = bot.build_wolfe_message(found_w or {})
         msg_div = bot.build_div_message(found_d or {})
         if live:
@@ -93,8 +96,9 @@ def build(s: dict, telegram: bool, site_only: bool = False) -> None:
 
     shutil.copy(bot.SNAPSHOT_FILE, SITE / "data" / "snapshot.json")
     (SITE / "options.html").write_text((BASE / "static" / "options.html").read_text(encoding="utf-8"), encoding="utf-8")
-    shutil.copy(BASE / "static" / "trader.js", SITE / "trader.js")
-    for name in ("seasonal.json", "hammer.json", "hammer_backtest.json", "samurai.json", "ratio.json", "optscreen.json", "ma200.json", "market.json", "earnings.json", "fund.json", "trader.json", "rsidiv_test.json"):
+    for name in ("trader.js", "journal.js"):
+        shutil.copy(BASE / "static" / name, SITE / name)
+    for name in ("seasonal.json", "hammer.json", "hammer_backtest.json", "samurai.json", "ratio.json", "optscreen.json", "ma200.json", "market.json", "earnings.json", "fund.json", "trader.json", "journal.json", "rsidiv_test.json"):
         f = BASE / "cache" / name
         if f.exists():
             shutil.copy(f, SITE / "data" / name)
