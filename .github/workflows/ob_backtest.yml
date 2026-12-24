@@ -1,0 +1,20 @@
+name: Проверка фильтров OB на истории
+on:
+  push:
+    branches: [backtest-ob]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with: {path: cache/bars, key: bars-none, restore-keys: bars-}
+      - uses: actions/cache/restore@v4
+        with: {path: cache/daily, key: daily-none, restore-keys: daily-}
+      - run: python ideas_backtest.py
