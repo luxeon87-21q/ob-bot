@@ -51,7 +51,7 @@ log = logging.getLogger("ob_bot.tg")
 
 COMMANDS = [
     {"command": "only_new", "description": "Ордер-блоки: только новые"},
-    {"command": "all", "description": "Ордер-блоки: новые OB и касания"},
+    {"command": "all", "description": "Бычьи ордер-блоки: новые и первое касание"},
     {"command": "wolfe", "description": "Волны Вульфа: вкл / выкл"},
     {"command": "rsi", "description": "Дивергенция RSI(9) 4H: вкл / выкл"},
     {"command": "ob", "description": "Ордер-блоки: вкл / выкл"},
@@ -148,9 +148,9 @@ def mode_text(sub: dict) -> str:
     if not sub.get("ob", True):
         ob = "📦 Ордер-блоки: <b>выключены</b> (включить — /ob)"
     elif sub["only_new"]:
-        ob = "📦 Ордер-блоки: <b>только новые</b>"
+        ob = "📦 Ордер-блоки: <b>только новые бычьи</b>"
     else:
-        ob = "📦 Ордер-блоки: <b>все сигналы</b> — новые и касания"
+        ob = "📦 Ордер-блоки: <b>бычьи</b> — новые и первое касание зоны"
     wv = ("🌊 Волны Вульфа: <b>включены</b>" if sub.get("wolfe", True)
           else "🌊 Волны Вульфа: <b>выключены</b> (включить — /wolfe)")
     dv = ("📉📈 Дивергенция RSI(9) 4H: <b>включена</b>" if sub.get("rsidiv", True)
@@ -170,7 +170,7 @@ def mode_text(sub: dict) -> str:
     return ob + "\n" + wv + "\n" + dv + "\n" + se + "\n" + hm + "\n" + sm + "\n" + ma + "\n" + mk + "\n" + er
 
 
-HELP = ("\n\nКоманды:\n/only_new — ордер-блоки: только новые\n/all — ордер-блоки: новые + касания\n"
+HELP = ("\n\nКоманды:\n/only_new — бычьи ордер-блоки: только новые\n/all — бычьи ордер-блоки: новые + первое касание\n(медвежьи и повторные касания — на сайте)\n"
         "/ob — ордер-блоки вкл/выкл\n/wolfe — волны Вульфа вкл/выкл\n/rsi — дивергенция RSI вкл/выкл\n"
         "/season — сезонность вкл/выкл\n/hammer — хаммер + бабочка вкл/выкл\n"
         "/samurai — самурай (продажа путов) вкл/выкл\n/ma200 — своя скользящая вкл/выкл\n/market — панель рынка вкл/выкл\n"
@@ -364,7 +364,7 @@ def process_updates(token: str, poll: int = 0) -> dict:
                     api(token, "sendMessage", chat_id=cid, text=part, parse_mode="HTML",
                         disable_web_page_preview=True)
                 except Exception as e:
-                    log.warning("sendMessage %s: %s", cid, e)
+                    log.warning("sendMessage …%s: %s", cid[-3:], str(e).replace(token, "***"))
     if ENC_FILE.exists() and _fernet() is not None:
         old_format = False
     else:

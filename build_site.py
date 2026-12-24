@@ -55,6 +55,7 @@ def build(s: dict, telegram: bool, site_only: bool = False) -> None:
     live = bool(telegram and s["token"] and n_subs)
 
     def deliver(found, found_w=None, found_d=None):
+        found = bot.for_telegram(found, s.get("tg_bear", False), s.get("tg_first_touch", True))
         msg_all = bot.build_message(found, s.get("oi_min", 0))
         msg_new = bot.build_message(bot.only_new(found), s.get("oi_min", 0))
         msg_wolfe = bot.build_wolfe_message(found_w or {})

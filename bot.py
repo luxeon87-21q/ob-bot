@@ -81,6 +81,8 @@ def settings():
         rsidiv_max_bars=cfg("RSIDIV_MAX_BARS", 15, int),
         rsidiv_tickers=cfg("RSIDIV_TICKERS", ""),        # свой список ETF через запятую (пусто — rsidiv.ETFS)
         rsidiv_stocks=cfg("RSIDIV_STOCKS", True, bool),  # плюс акции из основного списка (S&P 500, Nasdaq-100, свои)
+        tg_bear=cfg("TG_BEAR", False, bool),            # медвежьи OB в Telegram (на сайте есть всегда)
+        tg_first_touch=cfg("TG_FIRST_TOUCH", True, bool),  # в Telegram — только первое касание зоны
         oi_min=cfg("OI_MIN", options.OI_MIN, int),    # фильтр OB по открытому интересу опционов (0 — выкл)
     )
 
@@ -142,6 +144,24 @@ SECTIONS = [
 def only_new(found: Dict[str, List[Event]]) -> Dict[str, List[Event]]:
     out = {t: [e for e in evs if e.type == "formed"] for t, evs in found.items()}
     return {t: evs for t, evs in out.items() if evs}
+
+
+def for_telegram(found: Dict[str, List[Event]], bear: bool = False, first_touch: bool = True) -> Dict[str, List[Event]]:
+    """Что из сигналов OB уходит в Telegram (лента и сайт показывают всё): по проверке на истории
+    медвежьи OB убыточны, а повторные касания зоны ничего не добавляют — только шум."""
+    out = {t: [e for e in evs if (bear or e.ob.side != "bear")
+               and not (first_touch and e.type == "touched" and getattr(e, "n_touch", 1) > 1)]
+           for t, evs in found.items()}
+    return {t: evs for t, evs in out.items() if evs}
+
+
+def count_touches(events: List[Event]) -> None:
+    """Проставляет касаниям номер по счёту для своей зоны (e.n_touch)."""
+    n: Dict[int, int] = {}
+    for e in events:
+        if e.type == "touched":
+            n[id(e.ob)] = n.get(id(e.ob), 0) + 1
+            e.n_touch = n[id(e.ob)]
 
 
 LAST_OI: Dict[str, dict] = {}     # OI опционов с последней проверки (для подписей в сообщениях)
@@ -405,6 +425,7 @@ def run_once(s: dict, dry: bool = False, progress=None, deliver=None) -> int:
         if len(df) < 3 * s["length"]:
             continue
         events, bulls, bears = detect(df, s["length"], s["mitigation"], s["track_last"])
+        count_touches(events)
         last_seen = state.get(t)
         if last_seen:
             cut = pd.Timestamp(last_seen)

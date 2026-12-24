@@ -337,3 +337,17 @@ def test_rsidiv_etf_only(monkeypatch):
     st2 = {"rsidiv:SPY": df.index[30].isoformat(), "rsidiv:AAPL": df.index[30].isoformat()}
     bot.scan_div(dict(s, rsidiv_tickers="spy", rsidiv_stocks=False), st2, False, found, stock_bars={"AAPL": df})
     assert list(found) == ["SPY"]
+
+
+def test_telegram_filter_bull_and_first_touch():
+    import bot
+    from order_blocks import Event, OrderBlock
+    ts = pd.Timestamp("2026-12-23 09:30", tz="America/New_York")
+    bull, bear = (OrderBlock(s, 10.0, 9.0, ts, ts, 0) for s in ("bull", "bear"))
+    mk = lambda ty, ob, i: Event(ty, ob, ts, i, 10.5, 11.0, 9.8)
+    evs = [mk("formed", bull, 1), mk("touched", bull, 3), mk("touched", bull, 7), mk("formed", bear, 2), mk("touched", bear, 4)]
+    bot.count_touches(evs)
+    got = bot.for_telegram({"A": evs, "B": evs[3:]})
+    assert [(e.type, e.bar_idx) for e in got["A"]] == [("formed", 1), ("touched", 3)] and "B" not in got
+    assert len(bot.for_telegram({"A": evs}, bear=True, first_touch=False)["A"]) == 5
+    assert bot.build_message(bot.for_telegram({"B": evs[3:]})) == ""
