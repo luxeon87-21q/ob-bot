@@ -24,25 +24,32 @@ def ep():
             ev.append(dict(t=t,i=int(i),d=str(ix[i].date()),gap=round(float(g[i]),4),vol=round(float(v[i]/av[i-1]),2),pre=round(float(c[i-1]/c[i-61]-1),3),
               green=int(c[i]>o[i]),top=round(float((c[i]-l[i])/max(h[i]-l[i],1e-9)),2),day=round(float(c[i]/pc[i]-1),4)))
     ts=sorted({e['t'] for e in ev}); print('## гэпов',len(ev),'тикеров',len(ts),flush=True)
-    need=sorted({e['t'] for e in ev if e['gap']>=.10 and e['pre']<=.2 and e['vol']>=3 and e['green']}); ev=[e for e in ev if e['t'] in set(need) and e['gap']>=.10 and e['pre']<=.2 and e['vol']>=3 and e['green']]; ts=need; print('## нужно',len(ev),len(ts),flush=True)
-    def get(t):
-        time.sleep(1.2)
-        for a in range(5):
+    from curl_cffi import requests as cr
+    ses=cr.Session(impersonate='chrome'); 
+    spy=[str(x.date()) for x in D['SPY']['ix']]; prev={b:a for a,b in zip(spy,spy[1:])}
+    days=sorted({e['d'] for e in ev}|{prev[e['d']] for e in ev if e['d'] in prev})
+    def day(d):
+        for a in range(4):
             try:
-                x=yf.Ticker(t.replace('.','-')).get_earnings_dates(limit=32)
-                if x is None or not len(x):
-                    if a<3: time.sleep(20*(a+1)); continue
-                    return t,{}
-                r={}
-                for q,row in x.iterrows():
-                    s=E.session_of(q); rd=E.reaction_day(q.date(),s); sp=[row[k] for k in x.columns if 'urprise' in k]
-                    r[str(rd)]=(float(sp[0]) if sp and sp[0]==sp[0] else None)
-                return t,r
-            except Exception as ex: err=ex; time.sleep(4*(a+1))
-        return t,None
-    with ThreadPoolExecutor(2) as p: ED=dict(p.map(get,ts))
-    for t in list(ED)[:0]: pass
-    print('## даты отчётов: нет ответа',sum(v is None for v in ED.values()),'пусто',sum(v=={} for v in ED.values()),flush=True)
+                x=ses.get('https://api.nasdaq.com/api/calendar/earnings?date='+d,timeout=20,headers={'Accept':'application/json','Origin':'https://www.nasdaq.com','Referer':'https://www.nasdaq.com/'})
+                return d,((x.json().get('data') or {}).get('rows') or [])
+            except Exception as ex: time.sleep(3*(a+1))
+        return d,None
+    with ThreadPoolExecutor(3) as p: CAL=dict(p.map(day,days))
+    print('## дней',len(days),'нет ответа',sum(v is None for v in CAL.values()),'пусто',sum(v==[] for v in CAL.values()),'пример',next((v[0] for v in CAL.values() if v),None),flush=True)
+    IDX={d:{r['symbol'].replace('.','-').replace('/','-'):r for r in v} for d,v in CAL.items() if v}
+    def num(x):
+        try: return float(str(x).replace('$','').replace('(','-').replace(')','').replace(',',''))
+        except Exception: return None
+    def found(t,d):
+        """строка календаря, если гэп в день d — реакция на отчёт; None — данных нет; False — отчёта не было"""
+        a,b=IDX.get(d),IDX.get(prev.get(d))
+        if a is None and b is None: return None
+        r=(a or {}).get(t.replace('.','-'))
+        if r and 'after' not in str(r.get('time')): return r
+        r=(b or {}).get(t.replace('.','-'))
+        if r and 'pre' not in str(r.get('time')): return r
+        return False
     def trade(q,i,e,stop,first):
         """вход e, первая проверяемая свеча first; стоп, выход на открытии после закрытия под SMA20"""
         o,h,l,c,s=q['o'],q['h'],q['l'],q['c'],q['sma']; n=min(len(c),first+HOR); x=None
@@ -56,10 +63,8 @@ def ep():
     names=[t for t in D if t!='SPY']; rng=np.random.default_rng(7); T=[]
     for e in ev:
         q=D[e['t']]; i=e['i']; o,h,l,c=q['o'],q['h'],q['l'],q['c']
-        ds=ED.get(e['t']); 
-        if not ds: e['er']=-1
-        else:
-            hit=e['d'] if e['d'] in ds else None; e['er']=int(hit is not None); e['sp']=ds.get(hit) if hit else None
+        rw=found(e['t'],e['d']); e['er']=-1 if rw is None else int(bool(rw))
+        if rw: e['sp']=num(rw.get('surprise')); e['eps']=num(rw.get('eps')); e['est']=num(rw.get('epsForecast'))
         for nm,j,px,first in(('close',i,c[i],i+1),('next',i+1,o[i+1],i+1)):
             st=l[i]
             if px-st<.01*px: st=px*.99
