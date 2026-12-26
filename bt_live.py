@@ -1,14 +1,14 @@
 import json,math,subprocess,sys,time
 import numpy as np,pandas as pd
 import hammer as H, seasonal
-RISK=500; FR=H.FRICTION; OUT={}
+K=1.28; H_MODE=False; RISK=500; FR=H.FRICTION; OUT={}
 g=lambda *a:subprocess.run(['git',*a],capture_output=True,text=True).stdout
 def bs(S,K,t,s): return float(H.bs_call(S,K,max(t,1e-6),s))
 def adv(S,flies,slip=0.0):
     """flies: (exp, kl,km,kh, prices L M H) -> лучшая бабочка для входа"""
     best=None
     for f in flies:
-        L,M,Hh=f['p']; mid=L+Hh-2*M; w=f['km']-f['kl']; cap=w/4
+        L,M,Hh=f['p']; mid=(L+Hh-2*M)*(K if H_MODE else 1); w=f['km']-f['kl']; cap=w/4
         if mid<=0.01 or 2*M/(L+Hh)<.5 or math.floor(mid*100+1e-6)/100>cap+1e-9: continue
         rr=(w-mid)/mid
         k=(rr<=15,rr)
@@ -101,6 +101,7 @@ def real():
     return out
 # ============ B. история
 def hist():
+    global H_MODE; H_MODE=True
     oi=json.load(open('cache/options.json')); tk=sorted({t for t,v in oi.items() if (v or {}).get('oi',0)>=50000}|set(H.ETFS))
     hs=seasonal.download(tk,21); print('тикеров',len(hs)); rows=[]
     for t,df in hs.items():
@@ -142,7 +143,7 @@ def hist():
                     else: rec[f'{nm}{im}']='dear'
                 o=[x for x in at(Cc,d0,0) if 2*x['p'][1]/(x['p'][0]+x['p'][2])>=.5]
                 if o:
-                    o=o[0]; o['mid']=o['p'][0]+o['p'][2]-2*o['p'][1]; o['cap']=o['mid']*1.1
+                    o=o[0]; o['mid']=(o['p'][0]+o['p'][2]-2*o['p'][1])*K; o['cap']=o['mid']*1.1
                     if o['mid']>.01: rec[f'old{im}']=dict(m=pnl(o,0),u=pnl(o,.1))
             rows.append(rec)
     return rows
