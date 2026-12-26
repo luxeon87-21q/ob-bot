@@ -306,6 +306,103 @@ def ob_list(df: pd.DataFrame, k: int = 6) -> List[dict]:
     return out[:k]
 
 
+# ======================================================================== касание 200-й (рассылка в Telegram)
+T200 = ("SMA", "EMA")
+T200_KEY = "_t200"
+T200_FAR = {"W": 1.30, "D": 1.06}      # предварительный отбор по ценам с дивидендами: их средняя ниже обычной
+
+
+def near200(df: pd.DataFrame, tf: str) -> bool:
+    """Грубый отсев: может ли свеча касаться 200-й на обычных (без поправки на дивиденды) ценах."""
+    if len(df) < 202:
+        return False
+    for kind in T200:
+        m = moving(df["close"], kind, 200)
+        if df["low"].iloc[-1] <= m[-1] * T200_FAR[tf] and df["close"].iloc[-2] > m[-2] * 0.99:
+            return True
+    return False
+
+
+def touch200(df: pd.DataFrame, P: Params, tf: str) -> Optional[dict]:
+    """Последняя свеча дошла сверху до SMA 200 и/или EMA 200: Low ≤ MA, прошлая закрылась выше MA.
+    Где закрылась сама — не важно. Касание новое, если после прошлого касания цена закрывалась
+    выше MA + 1,5 ATR: иначе топтание у средней давало бы сигнал каждый день."""
+    n = len(df)
+    if n < 202:
+        return None
+    h, l, c = (df[k].to_numpy(float) for k in ("high", "low", "close"))
+    at = atr(h, l, c, P.atr_len)
+    if not at[-1] > 0:
+        return None
+    hit = []
+    for kind in T200:
+        m = moving(df["close"], kind, 200)
+        if not (l[-1] <= m[-1] and c[-2] > m[-2]):
+            continue
+        fresh = True
+        for j in range(n - 2, 198, -1):
+            if l[j] <= m[j]:
+                fresh = False
+                break
+            if c[j] > m[j] + P.rearm_atr * at[j]:
+                break
+        if fresh:
+            s = TFP[tf]["slope"]
+            hit.append(dict(ma=f"{kind} 200", val=round(float(m[-1]), 4), above=bool(c[-1] >= m[-1]),
+                            dist=round(float(c[-1] / m[-1] - 1) * 100, 2), up=bool(n > 200 + s and m[-1] > m[-1 - s])))
+    if not hit:
+        return None
+    return dict(tf=tf, bar=str(df.index[-1].date()), price=round(float(c[-1]), 4), low=round(float(l[-1]), 4),
+                atr=round(float(at[-1]), 4), hits=hit)
+
+
+def key200(r: dict) -> str:
+    return f"{T200_KEY}|{r['ticker']}|{r['tf']}|{r['bar']}"
+
+
+def find200(cand: List[str], P: Params, now: pd.Timestamp) -> List[dict]:
+    """Точная проверка кандидатов на обычных ценах — как на графике TradingView."""
+    import journal
+    px = journal.fetch_daily([t.replace(".", "-") for t in cand], f"{now.year - P.years}-01-01") if cand else {}
+    if len(px) < 0.7 * len(cand):
+        raise RuntimeError(f"цены для касаний 200-й: только {len(px)} из {len(cand)}")
+    out = []
+    for t in cand:
+        d = px.get(t.replace(".", "-"))
+        if d is None:
+            continue
+        d = d[(d["open"] > 0) & (d["low"] > 0)].assign(volume=0.0)
+        for tf, f in (("W", weekly(d, now)[0]), ("D", d)):
+            r = touch200(f, P, tf)
+            if r:
+                out.append(dict(r, ticker=t, etf=t in ETFS))
+    log.info("касания 200-й: кандидатов %d, цены по %d, касаний %d", len(cand), len(px), len(out))
+    return out
+
+
+def build_message200(rows: List[dict], top: int = 40) -> str:
+    lines = ["📍 <b>Касание 200-й средней</b>",
+             "<i>Цена сверху дошла до SMA 200 или EMA 200 на дневном или недельном графике. ✅ — закрылась выше средней, "
+             "❌ — ниже; ↗ / ↘ — куда идёт сама средняя. ⭐ — касание сразу на обоих графиках.</i>"]
+    both = {r["ticker"] for r in rows if r["tf"] == "W"} & {r["ticker"] for r in rows if r["tf"] == "D"}
+    for tf in ("W", "D"):
+        rs = sorted([r for r in rows if r["tf"] == tf],
+                    key=lambda r: (r["ticker"] not in both, not r["hits"][0]["above"], not r["hits"][0]["up"], r["ticker"]))
+        if not rs:
+            continue
+        lines += ["", f"<b>{TF_NAME[tf]}</b> — {len(rs)}"]
+        for r in rs[:top]:
+            tv = html.escape(r["ticker"].replace("-", "."))
+            ma = ", ".join(f"{x['ma']} {x['val']:.2f}{'↗' if x['up'] else '↘'} {'✅' if x['above'] else '❌'}" for x in r["hits"])
+            lines.append(f"• {'⭐ ' if r['ticker'] in both else ''}"
+                         f'<a href="https://www.tradingview.com/chart/?symbol={tv}&amp;interval={tf}"><b>{tv}</b></a> '
+                         f"{r['price']:.2f} · {ma}")
+        if len(rs) > top:
+            lines.append(f"   … и ещё {len(rs) - top}: " + ", ".join(html.escape(r["ticker"]) for r in rs[top:top + 60]))
+    lines += ["", "<i>Касание — повод открыть график, а не готовый вход. Выключить — /ma200. Не инвестиционная рекомендация.</i>"]
+    return "\n".join(lines)
+
+
 # ======================================================================== прогон
 def run(P: Params, tickers: Optional[List[str]] = None, now: Optional[pd.Timestamp] = None,
         batch: int = 80) -> dict:
@@ -323,6 +420,7 @@ def run(P: Params, tickers: Optional[List[str]] = None, now: Optional[pd.Timesta
     rows: List[dict] = []
     checked = {tf: 0 for tf in TFS}
     rejected: List[dict] = []
+    cand: List[str] = []
     loaded = 0
     for b in range(0, len(tickers), batch):
         part = tickers[b:b + batch]
@@ -332,6 +430,8 @@ def run(P: Params, tickers: Optional[List[str]] = None, now: Optional[pd.Timesta
             if not explicit and t not in ETFS and not seasonal.liquid(d, SP):
                 continue
             d = d[(d["open"] > 0) & (d["low"] > 0)]
+            if explicit or near200(d, "D") or near200(weekly(d, now)[0], "W"):
+                cand.append(t)
             for tf, (f, closed) in (("W", weekly(d, now)), ("D", daily(d, now)), ("M", monthly(d, now))):
                 try:
                     found = evaluate(f, P, tf, closed)
@@ -352,9 +452,12 @@ def run(P: Params, tickers: Optional[List[str]] = None, now: Optional[pd.Timesta
     for r in rows:
         r["zone"] = -P.below_atr <= r["dist_atr"] <= P.zone_atr
 
+    t200 = find200(cand, P, now)
     oi_dropped = []
-    if P.oi_min and rows:
-        found = sorted({r["ticker"] for r in rows if r["zone"]})
+    if P.oi_min and (rows or t200):
+        # касания первыми: на опрос опционов отведено ограниченное время
+        first = sorted({r["ticker"] for r in t200})
+        found = first + sorted({r["ticker"] for r in rows if r["zone"]} - set(first))
         try:
             oi = options.refresh(found, budget_s=600)
         except Exception as e:
@@ -368,9 +471,11 @@ def run(P: Params, tickers: Optional[List[str]] = None, now: Optional[pd.Timesta
             elif r["ticker"] not in oi_dropped:
                 oi_dropped.append(r["ticker"])
         rows = keep
+        if not explicit:
+            t200 = [r for r in t200 if options.passes(oi, r["ticker"], P.oi_min)]
     rows.sort(key=lambda r: (not r["zone"], r["dist_atr"]))
     return dict(updated=pd.Timestamp.now(tz="UTC").isoformat(), today=now.date().isoformat(),
-                params=asdict(P), mas=[f"{k} {n}" for k, n in MAS], checked=checked, rows=rows,
+                params=asdict(P), mas=[f"{k} {n}" for k, n in MAS], checked=checked, rows=rows, touch200=t200,
                 oi_dropped=oi_dropped, rejected=rejected)
 
 
@@ -455,6 +560,12 @@ def main():
     res = run(P, tickers, now)
     res["after_close"] = (now.hour, now.minute) >= (16, 15)
     sent = {} if a.tickers else load_sent()
+    if not a.tickers and T200_KEY not in sent:      # первый прогон касаний 200-й: прошедшие свечи не рассылаем
+        for r in res["touch200"]:
+            sent[key200(r)] = res["today"]
+        sent[T200_KEY] = res["today"]
+    for r in res["touch200"]:
+        r["new"] = key200(r) not in sent
     if not a.tickers and WEEK_ALL not in sent:      # первый прогон «все недельные откаты»: уже идущие не рассылаем
         for r in res["rows"]:
             if r["zone"] and not r["own"]:
@@ -470,14 +581,17 @@ def main():
              sum(r["new"] for r in res["rows"]))
     if a.tickers:
         print(build_message(res, zone, P.top))
+        print(build_message200(res["touch200"], P.top))
         return
-    fresh = [r for r in zone if r["new"]]
+    # В Telegram — только касания 200-й; подходы к остальным средним — на сайте
+    fresh = [r for r in res["touch200"] if r["new"]]
+    log.info("новых касаний 200-й: %d", len(fresh))
     token = os.environ.get("TELEGRAM_TOKEN", "")
     if fresh and not a.no_tg and token:
-        k = tg.broadcast_one(token, tg.load(), build_message(res, fresh, P.top), key="ma200")
+        k = tg.broadcast_one(token, tg.load(), build_message200(fresh, P.top), key="ma200")
         log.info("разослано подписчикам: %d", k)
     else:
-        print(build_message(res, fresh, P.top) if fresh else "новых подходов нет")
+        print(build_message200(fresh, P.top) if fresh else "новых касаний 200-й нет")
     # кто ушёл от средней дальше 3 ATR — снова может прислать сигнал при следующем подходе
     for r in res["rows"]:
         k = key_of(r)
@@ -485,6 +599,12 @@ def main():
             sent.setdefault(k, res["today"])
         elif r["dist_atr"] > P.rearm_sent or r["dist_atr"] < -P.below_atr - 1:
             sent.pop(k, None)
+    old = str(now.date() - timedelta(days=21))
+    for k in [k for k, v in sent.items() if k.startswith(T200_KEY + "|") and v < old]:
+        del sent[k]
+    if not a.no_tg:                                 # без рассылки касания отправленными не считаем
+        for r in res["touch200"]:
+            sent[key200(r)] = res["today"]
     save_sent(sent)
 
 
