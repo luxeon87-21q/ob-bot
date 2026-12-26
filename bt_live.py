@@ -52,10 +52,12 @@ def main():
             F('1 импульс'); mid=(w[j,0]+w[j,3])/2; lo=w[j,2]; hh=w[j,1]; am=p0; d=None; st='ждём пробой'
             for q in range(p0+1,min(len(c),p0+41)):
                 if l[q]<mid: st='сломан'; break
-                if q-p0>=10 and c[q]>hh and q-am>=5: d=q; break
-                if h[q]>hh: hh=h[q]; am=q
+                if c[q]>hh:
+                    if q-p0>=10 and q-am>=5: d=q; break
+                    hh=h[p0:q+1].max(); am=q
             else:
                 if len(c)>p0+41: st='нет пробоя'
+            if atr[d if d else len(c)-1]<.01*c[d if d else len(c)-1]: F('2 застыла (поглощение)'); continue
             gap=bool(((o[s0:p0+1]/pc[s0:p0+1]-1)>=.08).any()); dd=c[s0-1]/hi252[s0-1]-1; pct=w[j,3]/lo-1
             info=dict(t=t,w=str(ix[p0].date()),sx=int(sx),pct=round(pct,3),gap=int(gap),dd=round(float(dd),3),up=int(c[p0]>e200[p0]))
             if ix[-1]-ix[p0]<=pd.Timedelta(days=130) and st not in('сломан','нет пробоя'):
