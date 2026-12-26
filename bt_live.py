@@ -24,11 +24,15 @@ def ep():
             ev.append(dict(t=t,i=int(i),d=str(ix[i].date()),gap=round(float(g[i]),4),vol=round(float(v[i]/av[i-1]),2),pre=round(float(c[i-1]/c[i-61]-1),3),
               green=int(c[i]>o[i]),top=round(float((c[i]-l[i])/max(h[i]-l[i],1e-9)),2),day=round(float(c[i]/pc[i]-1),4)))
     ts=sorted({e['t'] for e in ev}); print('## гэпов',len(ev),'тикеров',len(ts),flush=True)
+    need=sorted({e['t'] for e in ev if e['gap']>=.10 and e['pre']<=.2 and e['vol']>=3 and e['green']}); ev=[e for e in ev if e['t'] in set(need) and e['gap']>=.10 and e['pre']<=.2 and e['vol']>=3 and e['green']]; ts=need; print('## нужно',len(ev),len(ts),flush=True)
     def get(t):
-        for a in range(3):
+        time.sleep(1.2)
+        for a in range(5):
             try:
                 x=yf.Ticker(t.replace('.','-')).get_earnings_dates(limit=32)
-                if x is None or not len(x): return t,{}
+                if x is None or not len(x):
+                    if a<3: time.sleep(20*(a+1)); continue
+                    return t,{}
                 r={}
                 for q,row in x.iterrows():
                     s=E.session_of(q); rd=E.reaction_day(q.date(),s); sp=[row[k] for k in x.columns if 'urprise' in k]
@@ -36,7 +40,8 @@ def ep():
                 return t,r
             except Exception as ex: err=ex; time.sleep(4*(a+1))
         return t,None
-    with ThreadPoolExecutor(5) as p: ED=dict(p.map(get,ts))
+    with ThreadPoolExecutor(2) as p: ED=dict(p.map(get,ts))
+    for t in list(ED)[:0]: pass
     print('## даты отчётов: нет ответа',sum(v is None for v in ED.values()),'пусто',sum(v=={} for v in ED.values()),flush=True)
     def trade(q,i,e,stop,first):
         """вход e, первая проверяемая свеча first; стоп, выход на открытии после закрытия под SMA20"""
@@ -52,7 +57,7 @@ def ep():
     for e in ev:
         q=D[e['t']]; i=e['i']; o,h,l,c=q['o'],q['h'],q['l'],q['c']
         ds=ED.get(e['t']); 
-        if ds is None: e['er']=-1
+        if not ds: e['er']=-1
         else:
             hit=e['d'] if e['d'] in ds else None; e['er']=int(hit is not None); e['sp']=ds.get(hit) if hit else None
         for nm,j,px,first in(('close',i,c[i],i+1),('next',i+1,o[i+1],i+1)):
