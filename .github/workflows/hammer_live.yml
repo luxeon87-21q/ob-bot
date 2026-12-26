@@ -25,109 +25,26 @@ on:
         default: ''
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
-  group: hammer_live
+  group: bt_${{ inputs.test }}
   cancel-in-progress: false
 
 env:
   TG_STATE_KEY: ${{ secrets.TG_STATE_KEY }}   # ключ шифрования cache/tg_settings.enc
 
 jobs:
-  hammer:
+  bt:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    outputs:
-      deploy: ${{ steps.live.outputs.deploy }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
+        with: {fetch-depth: 0}
       - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
+        with: {python-version: '3.12', cache: pip}
       - run: pip install -r requirements.txt
-      - name: Кэш дневных свечей
-        uses: actions/cache/restore@v4
-        with:
-          path: cache/daily
-          key: daily-${{ github.run_id }}
-          restore-keys: daily-
-      - name: Сигналы и цена входа
-        id: live
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TEST: ${{ inputs.test }}
-          TICKERS: ${{ inputs.tickers }}
-          REV: ${{ inputs.rev }}
-        run: |
-          if [ -n "$TEST" ]; then
-            if [ -n "$REV" ]; then
-              git fetch -q --depth 1 origin "$REV" && git show "$REV:cache/hammer.json" > cache/hammer.json
-            fi
-            python hammer_live.py --test --mode "$TEST" ${TICKERS:+--tickers "$TICKERS"}
-          else
-            python hammer_live.py
-          fi
-      - name: Сохранить результат
-        if: steps.live.outputs.saved == 'true'
-        run: |
-          git config user.name "ob-bot"
-          git config user.email "ob-bot@users.noreply.github.com"
-          git add -f cache/hammer_live.json
-          git commit -m "Хаммер: цена входа $(date -u +'%Y-%m-%d %H:%M') UTC [skip ci]" || echo "без изменений"
-          for i in 1 2 3; do
-            git pull --rebase -X theirs && git push && break
-            sleep 5
-          done
-
-  deploy:
-    needs: hammer
-    if: needs.hammer.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: scan
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main          # свежее состояние репозитория, вместе с только что сохранённым результатом
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-
-      - run: pip install -r requirements.txt
-
-      - name: Кэш свечей
-        uses: actions/cache/restore@v4
-        with:
-          path: cache/bars
-          key: bars-${{ github.run_id }}
-          restore-keys: bars-
-
-      - name: Выгрузка опционов (из кэша)
-        uses: actions/cache/restore@v4
-        with:
-          path: cache/optscreen.json
-          key: optscreen-${{ github.run_id }}
-          restore-keys: optscreen-
-
-      - name: Сборка сайта
-        run: python build_site.py --site-only
-
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - run: python bt_live.py ${{ inputs.test }} > out.txt; tail -c 3000 out.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: out, path: out.txt}
