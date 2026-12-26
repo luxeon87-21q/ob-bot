@@ -57,6 +57,7 @@ COMMANDS = [
     {"command": "ob", "description": "Ордер-блоки: вкл / выкл"},
     {"command": "season", "description": "Сезонность (пн и пт): вкл / выкл"},
     {"command": "hammer", "description": "Хаммер + бабочка: сигналы и цена входа — вкл / выкл"},
+    {"command": "risk", "description": "Хаммер: риск на сделку в $, бот посчитает количество — /risk 500"},
     {"command": "samurai", "description": "Самурай — продажа путов (2 раза в день): вкл / выкл"},
     {"command": "ma200", "description": "Своя скользящая — подход к средней (по будням): вкл / выкл"},
     {"command": "market", "description": "Панель рынка — широта и компоненты SPX (по будням): вкл / выкл"},
@@ -145,6 +146,24 @@ def api(token: str, method: str, **params):
 
 
 # ---------------------------------------------------------------- тексты
+RISK_MAX = 1_000_000
+
+
+def set_risk(sub: dict, arg: str) -> str:
+    """/risk 500 — риск на одну сделку в $; /risk 0 — убрать; без числа — показать."""
+    v = re.sub(r"[\s$]", "", arg)
+    if not v:
+        return (f"Риск на сделку: <b>${sub['risk']}</b>. Изменить — <code>/risk 300</code>, убрать — <code>/risk 0</code>" if sub.get("risk")
+                else "Риск на сделку не задан. Например: <code>/risk 500</code>")
+    if not re.fullmatch(r"[0-9]{1,7}", v) or int(v) > RISK_MAX:
+        return "Не понял сумму. Напишите целое число долларов: <code>/risk 500</code>"
+    if int(v) == 0:
+        sub.pop("risk", None)
+        return "✅ Риск убран: количество буду писать на 1 бабочку."
+    sub["risk"] = int(v)
+    return f"✅ Риск на сделку: <b>${int(v)}</b>. В сигналах «Хаммер + бабочка» количество будет под эту сумму."
+
+
 def mode_text(sub: dict) -> str:
     if not sub.get("ob", True):
         ob = "📦 Ордер-блоки: <b>выключены</b> (включить — /ob)"
@@ -160,6 +179,8 @@ def mode_text(sub: dict) -> str:
           else "📅 Сезонность: <b>выключена</b> (включить — /season)")
     hm = ("🔨 Хаммер + бабочка — сигнал до закрытия недели, цена входа: <b>включён</b>" if sub.get("hammer", True)
           else "🔨 Хаммер + бабочка: <b>выключен</b> (включить — /hammer)")
+    if sub.get("hammer", True):
+        hm += f"\n     риск на сделку: <b>${sub['risk']}</b>" if sub.get("risk") else "\n     риск на сделку не задан — /risk 500"
     sm = ("🗡 Самурай — продажа путов (2 раза в день): <b>включён</b>" if sub.get("samurai", True)
           else "🗡 Самурай: <b>выключен</b> (включить — /samurai)")
     ma = ("📈 Откаты к растущей средней (по будням): <b>включены</b>" if sub.get("ma200", True)
@@ -175,7 +196,7 @@ def mode_text(sub: dict) -> str:
 
 HELP = ("\n\nКоманды:\n/only_new — бычьи ордер-блоки: только новые\n/all — бычьи ордер-блоки: новые + первое касание\n(медвежьи и повторные касания — на сайте)\n"
         "/ob — ордер-блоки вкл/выкл\n/wolfe — волны Вульфа вкл/выкл\n/rsi — дивергенция RSI вкл/выкл\n"
-        "/season — сезонность вкл/выкл\n/hammer — хаммер + бабочка вкл/выкл\n"
+        "/season — сезонность вкл/выкл\n/hammer — хаммер + бабочка вкл/выкл\n/risk 500 — хаммер: риск на сделку в $, количество под него\n"
         "/samurai — самурай (продажа путов) вкл/выкл\n/ma200 — откаты к средней вкл/выкл\n/market — панель рынка вкл/выкл\n"
         "/earnings — отчёты сегодня: заложенный ход против истории\n/earnings_daily — рассылка по отчётам вкл/выкл\n/journal — недельные итоги идей вкл/выкл\n"
         "/fund AMD — компания: выручка, маржа, EPS\n"
@@ -305,6 +326,8 @@ def process_updates(token: str, poll: int = 0) -> dict:
         arg = re.sub(r"[^A-Z0-9-]", "", words[1].upper().replace(".", "-"))[:10] if len(words) > 1 else ""
         if cmd in ("/fund", "/компания"):
             reply = fund_text(arg) if arg else "Напишите тикер: <code>/fund AMD</code>"
+        elif cmd in ("/risk", "/риск"):
+            reply = set_risk(sub, " ".join(words[1:])) if sub else "Сначала подпишитесь — /start"
         elif cmd == "/start":
             if not sub:
                 sub = subs[cid] = {"only_new": True, "name": ch.get("first_name", ""),
@@ -411,11 +434,13 @@ def broadcast(token: str, st: dict, msg_all: str, msg_new: str, msg_wolfe: str =
     return sent
 
 
-def broadcast_one(token: str, st: dict, text: str, key: str) -> int:
-    """Одно сообщение всем подписчикам, у кого включена функция key (по умолчанию включена)."""
+def broadcast_one(token: str, st: dict, text, key: str) -> int:
+    """Одно сообщение всем подписчикам, у кого включена функция key (по умолчанию включена).
+    text — строка или функция(подписчик) → строка, если текст у каждого свой."""
     sent = 0
-    parts = chunks(text) if text else []
     for cid, sub in list(st["subs"].items()):
+        t = text(sub) if callable(text) else text
+        parts = chunks(t) if t else []
         if parts and sub.get(key, True) and send_parts(token, cid, sub, parts):
             sent += 1
     return sent

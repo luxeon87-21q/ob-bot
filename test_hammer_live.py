@@ -71,3 +71,31 @@ def test_journal_takes_live_price():
     x = dict(id="hammer|CVX|2027-01-08", k="hammer", t="CVX", day="2027-01-08", kl=200, km=210, kh=220, cost=9, buy=9, till="2027-01-29", st="open")
     J.collect_live(J.Book([x]), dict(kind="live", rows=[HL.advise(C, [OK], 200, 199)]))
     assert x["cost"] == 2.485 and x["buy"] == round(3.08 + J.OPT_FEE, 3) and x["live"] == 1
+
+
+def test_risk_sizes_order():
+    import tg
+    ok = HL.advise(C, [OK], 200, 199)
+    assert HL.count(ok["flies"][0], 500) == 2 and HL.count(ok["flies"][0], 499) == 1
+    m = HL.card(ok, 500)
+    assert "Купить 2 колла, страйк 200\n" in m and "Продать 4 колла, страйк 210\n" in m and "не больше $500" in m
+    assert "Пропустить" in HL.card(ok, 200) and "Купить" not in HL.card(ok, 200)
+    assert "риск до $1000" in HL.message("live", [ok, dict(ok, ticker="X")], True, {}, 500) and "/risk" in HL.message("live", [ok], True, {})
+    assert [hammer.calls(n) for n in (1, 2, 5, 11, 21, 22)] == ["1 колл", "2 колла", "5 коллов", "11 коллов", "21 колл", "22 колла"]
+    s = {}
+    assert "500" in tg.set_risk(s, "$500") and s == {"risk": 500} and "500" in tg.mode_text(dict(s, only_new=True))
+    for bad in ("abc", "-5", "99999999", "1.5"):
+        assert "Не понял" in tg.set_risk(s, bad) and s["risk"] == 500
+    tg.set_risk(s, "0")
+    assert s == {}
+
+
+def test_broadcast_personal(monkeypatch):
+    import tg
+    got = {}
+    monkeypatch.setattr(tg, "send_parts", lambda tok, cid, sub, parts: got.update({cid: parts[0]}) or True)
+    st = dict(subs={"1": {"risk": 500}, "2": {}, "3": {"hammer": False}})
+    ok = HL.advise(C, [OK], 200, 199)
+    assert tg.broadcast_one("t", st, lambda s: HL.message("live", [ok], False, {}, s.get("risk")), "hammer") == 2
+    assert "Купить 2 колла" in got["1"] and "Купить 1 колл," in got["2"]
+    assert tg.broadcast_one("t", st, "x", "hammer") == 2 and tg.broadcast_one("t", st, "", "hammer") == 0

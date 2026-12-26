@@ -141,7 +141,12 @@ def _d(iso):
     return f"{iso[8:10]}.{iso[5:7]}"
 
 
-def card(r: dict) -> str:
+def count(p: dict, risk: float) -> int:
+    """Сколько бабочек можно взять, чтобы потерять не больше risk $, даже если лимит поднят до предела."""
+    return int(risk / (p["upto"] * 100) + 1e-6)
+
+
+def card(r: dict, risk: Optional[float] = None) -> str:
     p = r["flies"][0] if r["flies"] else None
     icon = {"enter": "✅", "dear": "⏳", "broken": "⛔", "target": "⛔"}.get(r["st"], "⚪")
     s = f"\n{icon} <b>{r['ticker']}</b>  акция {_n(r['px'] or r['close'])}  🎯 {_n(r['target'])}"
@@ -154,8 +159,14 @@ def card(r: dict) -> str:
     if p["st"] != "enter":
         s += f"\n  Бабочка {_d(p['exp'])}: коллы {_k(p['kl'])} / {_k(p['km'])} / {_k(p['kh'])}"
     else:
-        s += (f"\n{hammer.order_lines(p)}\n  Одной заявкой (Butterfly), <b>лимит {_n(p['limit'])}</b>" + (f", можно поднять до {_n(p['upto'])}" if p["upto"] > p["limit"] else "")
-              + f"; дороже {_n(p['cap'])} не входить\n  Цена 1 бабочки (4 контракта) ≈ ${p['limit'] * 100:.0f} — это и максимальный убыток, без комиссий; макс. прибыль ×{_n((p['width'] - p['limit']) / p['limit'], 1)}")
+        n = count(p, risk) if risk else 1
+        if not n:
+            return s + (f"\n  Пропустить: 1 бабочка {_d(p['exp'])} ({_k(p['kl'])} / {_k(p['km'])} / {_k(p['kh'])}) стоит до "
+                        f"${p['upto'] * 100:.0f} — больше вашего риска ${risk:.0f}")
+        s += (f"\n{hammer.order_lines(p, n)}\n  Одной заявкой (Butterfly), <b>лимит {_n(p['limit'])}</b>" + (f", можно поднять до {_n(p['upto'])}" if p["upto"] > p["limit"] else "")
+              + f"; дороже {_n(p['cap'])} не входить\n  " + (f"Всего бабочек: {n}, цена ≈ ${p['limit'] * 100 * n:.0f} (не больше ${p['upto'] * 100 * n:.0f} при риске ${risk:.0f})" if risk
+                   else f"Цена 1 бабочки (4 контракта) ≈ ${p['limit'] * 100:.0f}")
+              + f" — это и максимальный убыток, без комиссий; макс. прибыль ×{_n((p['width'] - p['limit']) / p['limit'], 1)}")
         if p["wide"]:
             s += f"\n  ⚠️ широкий спред (сразу купить — {_n(p['now'])}): проверьте цену в терминале"
         if p["suspect"]:
@@ -176,7 +187,20 @@ def card(r: dict) -> str:
 FOOT = f"\n\n🌐 {hammer.SITE_URL}\nКотировки с задержкой около 15 минут. Не инвестиционная рекомендация."
 
 
-def message(kind: str, rows: List[dict], first: bool, sent: dict) -> str:
+def total(rows: List[dict], risk: Optional[float]) -> str:
+    """Несколько входов сразу — общий риск; без заданной суммы — подсказка про /risk."""
+    go = [r["flies"][0] for r in rows if r["st"] == "enter"]
+    if not go:
+        return ""
+    if not risk:
+        return "\n\nКоличество — на 1 бабочку. Свой риск на сделку: <code>/risk 500</code>"
+    n = [count(p, risk) for p in go]
+    if sum(x > 0 for x in n) < 2:
+        return ""
+    return f"\n\n💰 Если взять все: риск до ${sum(x * p['upto'] * 100 for x, p in zip(n, go)):.0f}"
+
+
+def message(kind: str, rows: List[dict], first: bool, sent: dict, risk: Optional[float] = None) -> str:
     """Текст рассылки ('' — слать нечего). sent (тикер → что уже сообщили) обновляется на месте."""
     if kind == "live" and not first:
         new = [r for r in rows if r["st"] == "enter" and sent.get(r["ticker"]) != "enter"]
@@ -194,7 +218,7 @@ def message(kind: str, rows: List[dict], first: bool, sent: dict) -> str:
             sent[r["ticker"]] = "enter"
         elif r["st"] in ("broken", "target"):
             sent[r["ticker"]] = "off"
-    return head + "\n" + "\n".join(card(r) for r in show) + FOOT
+    return head + "\n" + "\n".join(card(r, risk) for r in show) + total(show, risk) + FOOT
 
 
 # ------------------------------------------------------------------ запуск
@@ -236,6 +260,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=("auto", "pre", "live"), default="auto")
     ap.add_argument("--test", action="store_true", help="в любое время, без рассылки и записи; для live — --tickers не нужен")
+    ap.add_argument("--risk", type=float, help="только для --test: риск на сделку, $")
     ap.add_argument("--tickers", help="только для --test --mode pre")
     a = ap.parse_args()
     now = pd.Timestamp.now(tz=ET)
@@ -246,7 +271,7 @@ def main():
             wk, rows = run_pre(None, [t.strip().upper() for t in a.tickers.split(",")] if a.tickers else None)
         else:
             wk, rows = ham.get("week"), check(ham.get("rows", []), None, {})
-        print(wk, message("pre" if a.mode == "pre" else "live", rows, True, {}) or "сигналов нет")
+        print(wk, message("pre" if a.mode == "pre" else "live", rows, True, {}, a.risk) or "сигналов нет")
         return
     s = slot(d, now.hour * 60 + now.minute)
     if not s or st.get("slot") == s[1] or (a.mode != "auto" and a.mode != s[0]):
@@ -268,12 +293,15 @@ def main():
         if all(r["st"] == "noquote" and not r["flies"] for r in rows):
             raise RuntimeError("Yahoo не отдал сегодняшние котировки — повторю")   # планировщик запустит ещё раз
     before = {r["ticker"]: r["st"] for r in st.get("rows", [])}
+    was = dict(sent)
     msg = message(kind, rows, first, sent)
     for r in rows:
         log.info("%s: %s %s", r["ticker"], r["st"], {k: r["flies"][0].get(k) for k in ("mid", "now", "limit", "upto", "cap")} if r["flies"] else "")
     token = os.environ.get("TELEGRAM_TOKEN", "")
     if msg and token:
-        log.info("разослано подписчикам: %d", tg.broadcast_one(token, tg.load(), msg, key="hammer"))
+        # количество у каждого своё — по его /risk
+        log.info("разослано подписчикам: %d", tg.broadcast_one(
+            token, tg.load(), lambda sub: message(kind, rows, first, dict(was), sub.get("risk")), key="hammer"))
     OUT_FILE.write_text(json.dumps(dict(week=week, kind=kind, slot=key, made=now.isoformat(timespec="seconds"), rows=rows, sent=sent),
                                    ensure_ascii=False, separators=(",", ":"), default=str), encoding="utf-8")
     # сайт обновляем, когда есть что показать: сообщение, смена статуса или первая проверка дня
