@@ -74,3 +74,45 @@ def test_message_and_journal():
                                rows=[dict(ticker="Z", tf="W", new=True, zone=True, atr=1.0, dist_atr=0.1)]))
     assert sorted(x["k"] for x in b.ideas) == ["ma_200D", "ma_200W"]
     assert all(x["stop"] < x["px"] for x in b.ideas)
+
+
+def mirror(df):
+    m = 300 - df
+    return m.rename(columns=dict(high="low", low="high"))[["open", "high", "low", "close"]]
+
+
+def test_resistance_mirrors_support():
+    hit = frame([(118, 119, 100, 115)])
+    r = ma200.touch200(mirror(hit), P, "D", "res")
+    assert r and r["side"] == "res" and not any(x["above"] for x in r["hits"])
+    assert ma200.touch200(mirror(hit), P, "D") is None and ma200.touch200(hit, P, "D", "res") is None
+    assert ma200.near200(mirror(hit), "D")
+    through = mirror(frame([(118, 119, 98, 99)]))                          # пробила вверх — тоже касание
+    assert all(x["above"] for x in ma200.touch200(through, P, "D", "res")["hits"])
+    rep = mirror(frame([(118, 119, 100, 108), (108, 109, 100, 108)]))
+    assert ma200.touch200(rep, P, "D", "res") is None
+
+
+def test_breakdown_then_return_is_not_instant_resistance():
+    """Пробила поддержку и на следующий день вернулась к средней: топтание, а не новый сигнал."""
+    assert ma200.touch200(frame([(118, 119, 98, 99), (99, 106, 98, 100)]), P, "D", "res") is None
+
+
+def test_resistance_message_and_short_journal():
+    r = dict(ma200.touch200(mirror(frame([(118, 119, 100, 115)])), P, "D", "res"), ticker="A", etf=False, new=True)
+    m = ma200.build_message200([r])
+    assert "СОПРОТИВЛЕНИЕ" in m and "ПОДДЕРЖКА" not in m and "⛔" in m
+    assert ma200.key200(r).endswith("|res") and not ma200.key200(dict(r, side="sup")).endswith("|res")
+    b = journal.Book([])
+    journal.collect_ma(b, dict(today="2026-12-01", touch200=[r]))
+    x = b.ideas[0]
+    assert x["k"] == "ma_R200D" and x["stop"] > x["px"]
+
+    def run(last):
+        y = dict(x, px=100.0, stop=105.0)
+        px = [100, 100, last, last]
+        d = pd.DataFrame(dict(open=px, high=px, low=px, close=px), index=pd.bdate_range("2026-12-01", periods=4), dtype=float)
+        journal.settle_daily(y, d, None, "2026-12-04")
+        return y
+    assert run(85)["res"] > 1.9 and run(112)["res"] < -2                  # падение — плюс, гэп через стоп — хуже −1R
+    assert run(98)["st"] == "open" and run(98)["now"] == 0.4

@@ -36,7 +36,7 @@ OPT_FEE = 4 * 0.0065          # комиссия за 4 контракта ба�
 OPT_EXIT = OPT_FEE + 4 * 0.01  # выход: комиссия и цент проскальзывания на контракт (как в hammer.FRICTION)
 SEC_MIN, SEC_SHARE = 3, 0.4   # «скопление»: от 3 идей в работе и от 40% всех идей этого вида — из одного сектора
 SEC_LOOKUPS = 60              # запросов сектора к Yahoo за один прогон
-MA_DAYS = {"D": 20, "W": 65, "M": 126, "200D": 20, "200W": 65}
+MA_DAYS = {"D": 20, "W": 65, "M": 126, "200D": 20, "200W": 65, "R200D": 20, "R200W": 65}
 MIN_N = 30                    # меньше — «мало данных»
 MIN_WEEKS = 8                 # на меньшем числе недель разброс не оценить: выводы были бы поспешными
 KEEP = 20000
@@ -50,6 +50,8 @@ RULES = {
     "rsidiv": ("Дивергенция RSI", "R", "первое подтверждение, вход по открытию следующей свечи, стоп под минимумом B, цель 2R, до 20 свечей"),
     "ma_200W": ("Касание 200-й, недели", "R", "вход на следующий день, стоп — средняя минус 1,5 ATR недели, цель 2R, до 65 дней"),
     "ma_200D": ("Касание 200-й, дни", "R", "то же по дневной ATR, до 20 дней"),
+    "ma_R200W": ("Сопротивление 200-й, недели", "R", "продажа (шорт) на следующий день, стоп — средняя плюс 1,5 ATR недели, цель 2R, до 65 дней"),
+    "ma_R200D": ("Сопротивление 200-й, дни", "R", "то же по дневной ATR, до 20 дней"),
     "ma_W": ("Скользящая, недели", "R", "вход на следующий день, стоп — средняя минус 1,5 ATR недели, цель 2R, до 65 дней"),
     "ma_M": ("Скользящая, месяцы", "R", "то же по месячной ATR, до 126 дней"),
     "ma_D": ("Скользящая, дни", "R", "то же по дневной ATR, до 20 дней"),
@@ -137,12 +139,13 @@ def collect_ma(b: Book, d: dict) -> None:
     day = d.get("today") or d["_day"]
     if "touch200" in d:                               # с 26.12.2026 в Telegram идут только касания 200-й
         for r in d["touch200"]:
-            k = "ma_200" + r["tf"]
+            res = r.get("side") == "res"
+            k = ("ma_R200" if res else "ma_200") + r["tf"]
             if not r.get("new") or b.busy(f"{k}|{r['ticker']}|", day):
                 continue
-            x = max(r["hits"], key=lambda x: x["val"])         # до какой средней цена дошла первой
+            x = (min if res else max)(r["hits"], key=lambda x: x["val"])         # до какой средней цена дошла первой
             b.add(dict(id=f"{k}|{r['ticker']}|{day}", k=k, t=r["ticker"], day=day, px=r["price"], ma=x["ma"],
-                       stop=round(x["val"] - 1.5 * r["atr"], 4), up=x["up"], above=x["above"],
+                       stop=round(x["val"] + (1.5 if res else -1.5) * r["atr"], 4), up=x["up"], above=x["above"],
                        till=_add_days(day, int(MA_DAYS["200" + r["tf"]] * 1.45) + 3)))
         return
     rows = [r for r in d.get("rows", []) if r.get("new") and r.get("zone") and r.get("atr")]
@@ -275,7 +278,7 @@ def trade(o, h, l, c, i: int, hor: int, stop: float, tgt: Optional[float] = None
         if j0 >= n:
             return dict(st="wait")
         e = o[j0]
-        if e - stop <= 0.002 * e:
+        if e - stop <= 0.002 * abs(e):
             return dict(st="void")
     else:
         for j in range(i + 1, min(n, i + 1 + hor)):
@@ -284,7 +287,7 @@ def trade(o, h, l, c, i: int, hor: int, stop: float, tgt: Optional[float] = None
                 break
         if e is None:
             return dict(st="nofill" if n > i + hor else "wait")
-        if e - stop <= 0.002 * e:
+        if e - stop <= 0.002 * abs(e):
             return dict(st="nofill")
     risk = (edge or e) - stop
     tgt = e + r * risk if tgt is None else tgt
@@ -304,7 +307,7 @@ def trade(o, h, l, c, i: int, hor: int, stop: float, tgt: Optional[float] = None
         j = j0 + hor - 1
         x = c[j]
     return dict(st="done", i0=j0, i1=j, e=float(e), x=float(x),
-                res=round(float((x - e - COST * (e + x)) / risk), 3))
+                res=round(float((x - e - COST * (abs(e) + abs(x))) / risk), 3))
 
 
 def _arr(df):
@@ -364,6 +367,10 @@ def settle_daily(x: dict, df: pd.DataFrame, spy, last_day: str, put_bid=None) ->
         return
     k = x["k"]
     if k.startswith("ma_"):
+        if k.startswith("ma_R"):                      # шорт: зеркальные цены, сравнение со SPY не считаем
+            o, h, l, c = _arr(df)
+            _apply(x, trade(-o, -l, -h, -c, len(ref) - 1, MA_DAYS[k[3:]], -x["stop"]), df, None)
+            return
         tr = trade(*_arr(df), len(ref) - 1, MA_DAYS[k[3:]], x["stop"])
         _apply(x, tr, df, spy)
         return

@@ -318,15 +318,19 @@ def near200(df: pd.DataFrame, tf: str) -> bool:
         return False
     for kind in T200:
         m = moving(df["close"], kind, 200)
-        if df["low"].iloc[-1] <= m[-1] * T200_FAR[tf] and df["close"].iloc[-2] > m[-2] * 0.99:
+        up = m[-1] * T200_FAR[tf]
+        if df["low"].iloc[-1] <= up and df["close"].iloc[-2] > m[-2] * 0.99:                     # поддержка
+            return True
+        if df["high"].iloc[-1] >= m[-1] * 0.99 and df["close"].iloc[-2] < m[-2] * T200_FAR[tf]:   # сопротивление
             return True
     return False
 
 
-def touch200(df: pd.DataFrame, P: Params, tf: str) -> Optional[dict]:
-    """Последняя свеча дошла сверху до SMA 200 и/или EMA 200: Low ≤ MA, прошлая закрылась выше MA.
+def touch200(df: pd.DataFrame, P: Params, tf: str, side: str = "sup") -> Optional[dict]:
+    """Последняя свеча дошла до SMA 200 и/или EMA 200. side="sup" — сверху, средняя как поддержка: Low ≤ MA,
+    прошлая закрылась выше MA; side="res" — снизу, как сопротивление (зеркально: High ≥ MA, прошлая ниже).
     Где закрылась сама — не важно. Касание новое, если после прошлого касания цена закрывалась
-    выше MA + 1,5 ATR: иначе топтание у средней давало бы сигнал каждый день."""
+    дальше 1,5 ATR от MA (на своей стороне): иначе топтание у средней давало бы сигнал каждый день."""
     n = len(df)
     if n < 202:
         return None
@@ -334,17 +338,19 @@ def touch200(df: pd.DataFrame, P: Params, tf: str) -> Optional[dict]:
     at = atr(h, l, c, P.atr_len)
     if not at[-1] > 0:
         return None
+    sg = 1 if side == "sup" else -1
+    tip = l if side == "sup" else h                 # край свечи, обращённый к средней
     hit = []
     for kind in T200:
         m = moving(df["close"], kind, 200)
-        if not (l[-1] <= m[-1] and c[-2] > m[-2]):
+        if not (sg * (tip[-1] - m[-1]) <= 0 and sg * (c[-2] - m[-2]) > 0):
             continue
         fresh = True
         for j in range(n - 2, 198, -1):
-            if l[j] <= m[j]:
+            if sg * (tip[j] - m[j]) <= 0:
                 fresh = False
                 break
-            if c[j] > m[j] + P.rearm_atr * at[j]:
+            if sg * (c[j] - m[j]) > P.rearm_atr * at[j]:
                 break
         if fresh:
             s = TFP[tf]["slope"]
@@ -352,12 +358,12 @@ def touch200(df: pd.DataFrame, P: Params, tf: str) -> Optional[dict]:
                             dist=round(float(c[-1] / m[-1] - 1) * 100, 2), up=bool(n > 200 + s and m[-1] > m[-1 - s])))
     if not hit:
         return None
-    return dict(tf=tf, bar=str(df.index[-1].date()), price=round(float(c[-1]), 4), low=round(float(l[-1]), 4),
+    return dict(tf=tf, side=side, bar=str(df.index[-1].date()), price=round(float(c[-1]), 4), low=round(float(l[-1]), 4),
                 atr=round(float(at[-1]), 4), hits=hit)
 
 
 def key200(r: dict) -> str:
-    return f"{T200_KEY}|{r['ticker']}|{r['tf']}|{r['bar']}"
+    return f"{T200_KEY}|{r['ticker']}|{r['tf']}|{r['bar']}" + ("|res" if side_of(r) == "res" else "")
 
 
 def find200(cand: List[str], P: Params, now: pd.Timestamp) -> List[dict]:
@@ -373,32 +379,45 @@ def find200(cand: List[str], P: Params, now: pd.Timestamp) -> List[dict]:
             continue
         d = d[(d["open"] > 0) & (d["low"] > 0)].assign(volume=0.0)
         for tf, f in (("W", weekly(d, now)[0]), ("D", d)):
-            r = touch200(f, P, tf)
-            if r:
-                out.append(dict(r, ticker=t, etf=t in ETFS))
+            for side in ("sup", "res"):
+                r = touch200(f, P, tf, side)
+                if r:
+                    out.append(dict(r, ticker=t, etf=t in ETFS))
     log.info("касания 200-й: кандидатов %d, цены по %d, касаний %d", len(cand), len(px), len(out))
     return out
 
 
+def side_of(r: dict) -> str:
+    return r.get("side", "sup")
+
+
 def build_message200(rows: List[dict], top: int = 40) -> str:
     lines = ["📍 <b>Касание 200-й средней</b>",
-             "<i>Цена сверху дошла до SMA 200 или EMA 200 на дневном или недельном графике. ✅ — закрылась выше средней, "
-             "❌ — ниже; ↗ / ↘ — куда идёт сама средняя. ⭐ — касание сразу на обоих графиках.</i>"]
-    both = {r["ticker"] for r in rows if r["tf"] == "W"} & {r["ticker"] for r in rows if r["tf"] == "D"}
-    for tf in ("W", "D"):
-        rs = sorted([r for r in rows if r["tf"] == tf],
-                    key=lambda r: (r["ticker"] not in both, not r["hits"][0]["above"], not r["hits"][0]["up"], r["ticker"]))
-        if not rs:
+             "<i>SMA 200 или EMA 200 на дневном или недельном графике. ↗ / ↘ — куда идёт сама средняя, "
+             "⭐ — касание сразу на обоих графиках.</i>"]
+    for side, title, note, held, broke in (
+            ("sup", "🟢 ПОДДЕРЖКА", "цена пришла сверху. ✅ — закрылась выше средней, ❌ — ниже, поддержка пробита", "✅", "❌"),
+            ("res", "🔴 СОПРОТИВЛЕНИЕ", "цена пришла снизу. ⛔ — закрылась ниже средней, 🚀 — выше, сопротивление пробито", "⛔", "🚀")):
+        part = [r for r in rows if side_of(r) == side]
+        if not part:
             continue
-        lines += ["", f"<b>{TF_NAME[tf]}</b> — {len(rs)}"]
-        for r in rs[:top]:
-            tv = html.escape(r["ticker"].replace("-", "."))
-            ma = ", ".join(f"{x['ma']} {x['val']:.2f}{'↗' if x['up'] else '↘'} {'✅' if x['above'] else '❌'}" for x in r["hits"])
-            lines.append(f"• {'⭐ ' if r['ticker'] in both else ''}"
-                         f'<a href="https://www.tradingview.com/chart/?symbol={tv}&amp;interval={tf}"><b>{tv}</b></a> '
-                         f"{r['price']:.2f} · {ma}")
-        if len(rs) > top:
-            lines.append(f"   … и ещё {len(rs) - top}: " + ", ".join(html.escape(r["ticker"]) for r in rs[top:top + 60]))
+        lines += ["", f"<b>{title}</b>", f"<i>{note}</i>"]
+        both = {r["ticker"] for r in part if r["tf"] == "W"} & {r["ticker"] for r in part if r["tf"] == "D"}
+        for tf in ("W", "D"):
+            hold = lambda x: x["above"] == (side == "sup")
+            rs = sorted([r for r in part if r["tf"] == tf], key=lambda r: (
+                r["ticker"] not in both, not hold(r["hits"][0]), r["hits"][0]["up"] != (side == "sup"), r["ticker"]))
+            if not rs:
+                continue
+            lines += ["", f"<b>{TF_NAME[tf]}</b> — {len(rs)}"]
+            for r in rs[:top]:
+                tv = html.escape(r["ticker"].replace("-", "."))
+                ma = ", ".join(f"{x['ma']} {x['val']:.2f}{'↗' if x['up'] else '↘'} {held if hold(x) else broke}" for x in r["hits"])
+                lines.append(f"• {'⭐ ' if r['ticker'] in both else ''}"
+                             f'<a href="https://www.tradingview.com/chart/?symbol={tv}&amp;interval={tf}"><b>{tv}</b></a> '
+                             f"{r['price']:.2f} · {ma}")
+            if len(rs) > top:
+                lines.append(f"   … и ещё {len(rs) - top}: " + ", ".join(html.escape(r["ticker"]) for r in rs[top:top + 60]))
     lines += ["", "<i>Касание — повод открыть график, а не готовый вход. Выключить — /ma200. Не инвестиционная рекомендация.</i>"]
     return "\n".join(lines)
 
@@ -564,6 +583,11 @@ def main():
         for r in res["touch200"]:
             sent[key200(r)] = res["today"]
         sent[T200_KEY] = res["today"]
+    if not a.tickers and T200_KEY + "_res" not in sent:      # то же для касаний снизу
+        for r in res["touch200"]:
+            if side_of(r) == "res":
+                sent[key200(r)] = res["today"]
+        sent[T200_KEY + "_res"] = res["today"]
     for r in res["touch200"]:
         r["new"] = key200(r) not in sent
     if not a.tickers and WEEK_ALL not in sent:      # первый прогон «все недельные откаты»: уже идущие не рассылаем
