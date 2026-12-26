@@ -11,8 +11,8 @@ def sim(o,h,l,c,i,e,k,same):
             for q in(0,1):
                 if r[q] is None and h[j]>=tg[q]: x=tg[q] if j==i else max(tg[q],o[j]); r[q]=(x-e-fee(x))/k
     x=c[n-1]; return [(x-e-fee(x))/k if a is None else a for a in r]
-tk=seasonal.prefilter(seasonal.all_us_stocks(),seasonal.Params()); hs=seasonal.download(sorted(set(tk)|{'SPY'}),14)
-end=max(d.index[-1] for d in hs.values()); Y=end-pd.DateOffset(years=5); print('##',len(hs),Y.date(),end.date(),flush=True)
+tk=seasonal.prefilter(seasonal.all_us_stocks(),seasonal.Params()); hs=seasonal.download(sorted(set(tk)|{'SPY'}),17)
+end=max(d.index[-1] for d in hs.values()); Y=end-pd.DateOffset(years=10); print('##',len(hs),Y.date(),end.date(),flush=True)
 D={};EV=[]
 for t,df in hs.items():
     df=df.dropna(subset=['open','high','low','close','volume']); df=df[(df['open']>0)&(df['low']>0)]
@@ -20,7 +20,7 @@ for t,df in hs.items():
     o,h,l,c,v=(df[k].to_numpy(float) for k in('open','high','low','close','volume')); ix=df.index
     pc=np.r_[c[0],c[:-1]]; tr=np.maximum(h,pc)-np.minimum(l,pc); atr=pd.Series(tr).rolling(14).mean().to_numpy(); dv=pd.Series(c*v).rolling(20).median().to_numpy()
     y=max(260,int(np.searchsorted(ix,Y))); D[t]=(o,h,l,c,atr,dv,y)
-    for typ in('SMA','EMA'):
+    for typ in('SMA',):
         ma=(pd.Series(c).rolling(200).mean() if typ=='SMA' else pd.Series(c).ewm(span=200,adjust=False).mean()).to_numpy()
         hist=[]; last=-99
         ab=c>ma; run=0
@@ -36,22 +36,29 @@ for t,df in hs.items():
             if res is None and i+40<=len(c): res=0;dn=i+39
             if i>=y and i<len(c)-1 and c[i-1]>=5 and dv[i-1]>=1e7 and a>=.01*c[i-1]:
                 past=[r for r,d in hist if d<i]; nb=sum(past); e=min(o[i],m)
-                if e>m-a: EV.append((t,typ,i,str(ix[i].date()),nb,len(past),float(ma[i-1]>ma[i-21]),e,a,res))
+                if e>m-a and 5<=nb<=10: EV.append((t,typ,i,str(ix[i].date()),nb,len(past),float(ma[i-1]>ma[i-21]),e,a,res))
             if res is not None: hist.append((res,dn))
 print('## касаний',len(EV),flush=True)
-names=[t for t in D if t!='SPY']; rng=np.random.default_rng(5); out=[]
+import yfinance as yf
+g=yf.download('^GSPC',start='1989-01-01',auto_adjust=True,progress=False); g.columns=[(x[0] if isinstance(x,tuple) else x).lower() for x in g.columns]
+for a,x in g['close'].dropna().items(): print('$$',a.date(),round(float(x),2))
+IX={t:hs[t].dropna(subset=['open','high','low','close','volume']) for t in D}; IX={t:d[(d['open']>0)&(d['low']>0)].index for t,d in IX.items()}
 for t,typ,i,d,nb,nt,up,e,a,res in EV:
-    o,h,l,c,at,dv,y=D[t]; r=dict(t=t,m=typ,d=d,nb=nb,nt=nt,up=int(up),res=res,op=int(i+60>len(c)))
-    r['r']=[[round(x,3) for x in sim(o,h,l,c,i,e,s*a,True)] for s in ST]
-    # подтверждение: закрытие дня касания выше средней и зелёная свеча → вход на следующем открытии
-    j=i+1; r['f']=int(c[i]>e and c[i]>o[i])
-    r['q']=[[round(x,3) for x in sim(o,h,l,c,j,o[j],max(o[j]-l[i],0)+s*a,False)] for s in(.1,.5)] if r['f'] else None
-    r['p']=[round(c[i+k]/e-1,4) if i+k<len(c) else None for k in(20,60)]
-    z=None
-    for _ in range(60):
-        w=D[names[rng.integers(len(names))]]; O,H,L,C,A,V,yy=w; n=len(C)
-        if n-yy<80: continue
-        q=int(rng.integers(yy,n-61))
-        if C[q-1]<5 or not V[q-1]>=1e7 or not A[q-1]>=.01*C[q-1]: continue
-        z=[[round(x,3) for x in sim(O,H,L,C,q,O[q],s*A[q-1],False)] for s in ST]; r['cp']=[round(C[q+k]/O[q]-1,4) for k in(20,60)]; break
-    r['c']=z; print('@@'+json.dumps(r,separators=(',',':')))
+    o,h,l,c,at,dv,y=D[t]
+    if i+60>len(c): continue
+    print('@@',d,up*1,*(round(sim(o,h,l,c,i,e,s*a,True)[1],3) for s in ST),round(c[i+59]/e-1,4))
+names=[t for t in D if t!='SPY']; rng=np.random.default_rng(5); n=0
+SM={}
+while n<40000:
+    t=names[rng.integers(len(names))]; o,h,l,c,at,dv,y=D[t]
+    if len(c)-y<80: continue
+    q=int(rng.integers(y,len(c)-61))
+    # чтобы акции с короткой историей не попадали чаще: вес по длине
+    if rng.random()>(len(c)-y)/2520 or c[q-1]<5 or not dv[q-1]>=1e7 or not at[q-1]>=.01*c[q-1]: continue
+    if t not in SM: SM[t]=pd.Series(c).rolling(20).mean().to_numpy()
+    sm=SM[t]; e=o[q]; k=2*at[q-1]; x=None                # выход как у Episodic Pivot: стоп 2 ATR, закрытие под SMA20
+    for j in range(q,min(len(c)-1,q+120)):
+        if l[j]<=e-k: x=min(e-k,o[j]) if j>q else e-k; break
+        if c[j]<sm[j]: x=o[j+1]; break
+    if x is None: x=c[min(len(c)-1,q+119)]
+    print('%%',IX[t][q].date(),*(round(sim(o,h,l,c,q,e,s*at[q-1],False)[1],3) for s in ST),round(c[q+59]/e-1,4),round(x*.999/(e*1.001)-1,4)); n+=1
