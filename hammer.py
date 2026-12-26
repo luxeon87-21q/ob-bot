@@ -514,6 +514,14 @@ def _f(x, d=2):
     return "—" if x is None else f"{x:,.{d}f}".replace(",", " ")
 
 
+def order_lines(f: dict) -> str:
+    """Что покупать и продавать для одной бабочки — по строке на ногу."""
+    d = f"{f['exp'][8:10]}.{f['exp'][5:7]}.{f['exp'][:4]}"
+    k = [f"{f[x]:g}".replace(".", ",") for x in ("kl", "km", "kh")]
+    return (f"  🟢 Купить 1 колл, страйк {k[0]}\n  🔴 Продать 2 колла, страйк {k[1]}\n  🟢 Купить 1 колл, страйк {k[2]}\n"
+            f"  Экспирация у всех {d}")
+
+
 def unconfirmed(res: dict) -> List[str]:
     """Тикеры предварительного сигнала (hammer_live.py, до закрытия недели), которые по закрытию не прошли."""
     try:
@@ -540,7 +548,7 @@ def build_message(res: dict) -> str:
             alt = [x for x in c["flies"] if x["exp"] != c["best"] and x["ok"]]
             lines.append(
                 f"\n<b>{c['ticker']}</b>  закр. {_f(c['close'])}  свеча {_f(c['low'])}–{_f(c['high'])} ({c['range_pct']}%)  🎯 {_f(c['target'])}\n"
-                f"  {f['exp'][8:10]}.{f['exp'][5:7]} ({f['dte']} дн.): +{_f(f['kl'], 1 if f['kl'] % 1 else 0)} −2×{_f(f['km'], 1 if f['km'] % 1 else 0)} +{_f(f['kh'], 1 if f['kh'] % 1 else 0)} C\n"
+                f"{order_lines(f)} ({f['dte']} дн.)\n"
                 f"  дебет {_f(f['debit'])}, кредит {_f(f['credit'])} ({f['ratio'] * 100:.0f}%) → бабочка {_f(f['cost'])}, "
                 f"макс. {_f(f.get('max_profit'))} (×{f.get('rr', 0):.1f})"
                 + (f"\n  ещё {alt[0]['exp'][8:10]}.{alt[0]['exp'][5:7]}: {_f(alt[0]['cost'])}, ×{alt[0].get('rr', 0):.1f}" if alt else "")

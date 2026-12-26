@@ -45,7 +45,10 @@ def test_state_and_messages():
     assert dear["st"] == "dear"
     assert "Не входить" in HL.message("live", [dear], True, sent)
     assert HL.message("live", [dear], False, sent) == ""
-    assert "Лимит 2,48" in HL.message("live", [ok], False, sent) and HL.message("live", [ok], False, sent) == ""
+    m = HL.message("live", [ok], False, dict(sent))
+    assert "лимит 2,48" in m and "Купить 1 колл, страйк 200\n" in m and "Продать 2 колла, страйк 210\n" in m and "Купить 1 колл, страйк 220\n" in m and "29.01.2027" in m
+    assert "Продать" not in HL.card(dear) and "200 / 210 / 220" in HL.card(dear)
+    assert HL.message("live", [ok], False, sent) and HL.message("live", [ok], False, sent) == ""
     assert "отменён" in HL.message("live", [bad], False, sent) and HL.message("live", [bad], False, sent) == ""
 
 
