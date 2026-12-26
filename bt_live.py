@@ -147,4 +147,4 @@ def hist():
             rows.append(rec)
     return rows
 mode=sys.argv[1]
-print('===JSON'); print(json.dumps(real() if mode=='real' else hist(),default=str,ensure_ascii=False,separators=(',',':'))); print('===END')
+for r in (real() if mode=='real' else hist()): print('@@'+json.dumps(r,default=str,ensure_ascii=False,separators=(',',':')))
