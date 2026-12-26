@@ -146,6 +146,7 @@ def collect_ma(b: Book, d: dict) -> None:
             x = (min if res else max)(r["hits"], key=lambda x: x["val"])         # до какой средней цена дошла первой
             b.add(dict(id=f"{k}|{r['ticker']}|{day}", k=k, t=r["ticker"], day=day, px=r["price"], ma=x["ma"],
                        stop=round(x["val"] + (1.5 if res else -1.5) * r["atr"], 4), up=x["up"], above=x["above"],
+                       ob=any(o["side"] == ("bear" if res else "bull") for o in r.get("ob", [])),
                        till=_add_days(day, int(MA_DAYS["200" + r["tf"]] * 1.45) + 3)))
         return
     rows = [r for r in d.get("rows", []) if r.get("new") and r.get("zone") and r.get("atr")]

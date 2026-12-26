@@ -382,8 +382,9 @@ def find200(cand: List[str], P: Params, now: pd.Timestamp) -> List[dict]:
             for side in ("sup", "res"):
                 r = touch200(f, P, tf, side)
                 if r:
-                    out.append(dict(r, ticker=t, etf=t in ETFS))
-    log.info("касания 200-й: кандидатов %d, цены по %d, касаний %d", len(cand), len(px), len(out))
+                    out.append(dict(r, ticker=t, etf=t in ETFS, ob=ob_at_touch(d, r)))
+    log.info("касания 200-й: кандидатов %d, цены по %d, касаний %d, с ордер-блоком в ту же сторону %d", len(cand), len(px), len(out),
+             sum(aligned(r) for r in out))
     return out
 
 
@@ -391,31 +392,65 @@ def side_of(r: dict) -> str:
     return r.get("side", "sup")
 
 
+def ob_at_touch(d: pd.DataFrame, r: dict) -> List[dict]:
+    """Дневные ордер-блоки (Smart Money Concepts, те же, что видны на графике), в которых сейчас акция:
+    последняя дневная свеча зашла в зону или сама 200-я проходит через зону. Не больше одного на сторону."""
+    h, l = float(d["high"].iloc[-1]), float(d["low"].iloc[-1])
+    vals = [x["val"] for x in r["hits"]]
+    got = [o for o in ob_list(d.iloc[-2500:], 100)
+           if (l <= o["top"] and h >= o["btm"]) or any(o["btm"] <= v <= o["top"] for v in vals)]
+    got.sort(key=lambda o: (o["kind"] != "swing", abs(o["dist"])))
+    out = []
+    for o in got:
+        if o["side"] not in {x["side"] for x in out}:
+            out.append({k: o[k] for k in ("side", "kind", "top", "btm", "t")})
+    return out
+
+
+def aligned(r: dict) -> bool:
+    """Ордер-блок работает в ту же сторону: бычий у поддержки, медвежий у сопротивления."""
+    want = "bull" if side_of(r) == "sup" else "bear"
+    return any(o["side"] == want for o in r.get("ob", []))
+
+
+def result_text(r: dict) -> str:
+    """Что произошло, словами: «пришла сверху на EMA 200 (169.85↗) и закрылась выше»."""
+    ma = lambda x: f"{x['ma']} ({x['val']:.2f}{'↗' if x['up'] else '↘'})"
+    end = lambda x: f"закрылась <b>{'выше' if x['above'] else 'ниже'}</b>"
+    hs = r["hits"]
+    came = "сверху" if side_of(r) == "sup" else "снизу"
+    if len({x["above"] for x in hs}) == 1:
+        t = f"пришла {came} на {' и '.join(ma(x) for x in hs)}, {end(hs[0])}"
+    else:
+        t = f"пришла {came}: " + "; ".join(f"{ma(x)} — {end(x)}" for x in hs)
+    for o in r.get("ob", []):
+        t += (f"\n   + {'🟩 бычий' if o['side'] == 'bull' else '🟥 медвежий'} ордер-блок (дни) "
+              f"{o['btm']:.2f}–{o['top']:.2f}" + (", swing" if o["kind"] == "swing" else ""))
+    return t
+
+
 def build_message200(rows: List[dict], top: int = 40) -> str:
     lines = ["📍 <b>Касание 200-й средней</b>",
-             "<i>SMA 200 или EMA 200 на дневном или недельном графике. ↗ / ↘ — куда идёт сама средняя, "
-             "⭐ — касание сразу на обоих графиках.</i>"]
-    for side, title, note, held, broke in (
-            ("sup", "🟢 ПОДДЕРЖКА", "цена пришла сверху. ✅ — закрылась выше средней, ❌ — ниже, поддержка пробита", "✅", "❌"),
-            ("res", "🔴 СОПРОТИВЛЕНИЕ", "цена пришла снизу. ⛔ — закрылась ниже средней, 🚀 — выше, сопротивление пробито", "⛔", "🚀")):
+             "<i>SMA/EMA 200, дни и недели. 🔥 — у цены ещё и дневной ордер-блок в ту же сторону (бычий у поддержки, "
+             "медвежий у сопротивления), такие идут первыми. ⭐ — касание на обоих графиках. ↗ / ↘ — куда идёт средняя.</i>"]
+    for side, title in (("sup", "🟢 ПОДДЕРЖКА — цена пришла сверху"), ("res", "🔴 СОПРОТИВЛЕНИЕ — цена пришла снизу")):
         part = [r for r in rows if side_of(r) == side]
         if not part:
             continue
-        lines += ["", f"<b>{title}</b>", f"<i>{note}</i>"]
+        lines += ["", f"<b>{title}</b>"]
         both = {r["ticker"] for r in part if r["tf"] == "W"} & {r["ticker"] for r in part if r["tf"] == "D"}
         for tf in ("W", "D"):
-            hold = lambda x: x["above"] == (side == "sup")
             rs = sorted([r for r in part if r["tf"] == tf], key=lambda r: (
-                r["ticker"] not in both, not hold(r["hits"][0]), r["hits"][0]["up"] != (side == "sup"), r["ticker"]))
+                not aligned(r), r["ticker"] not in both, r["hits"][0]["above"] != (side == "sup"),
+                r["hits"][0]["up"] != (side == "sup"), r["ticker"]))
             if not rs:
                 continue
             lines += ["", f"<b>{TF_NAME[tf]}</b> — {len(rs)}"]
             for r in rs[:top]:
                 tv = html.escape(r["ticker"].replace("-", "."))
-                ma = ", ".join(f"{x['ma']} {x['val']:.2f}{'↗' if x['up'] else '↘'} {held if hold(x) else broke}" for x in r["hits"])
-                lines.append(f"• {'⭐ ' if r['ticker'] in both else ''}"
+                lines.append(f"• {'🔥 ' if aligned(r) else ''}{'⭐ ' if r['ticker'] in both else ''}"
                              f'<a href="https://www.tradingview.com/chart/?symbol={tv}&amp;interval={tf}"><b>{tv}</b></a> '
-                             f"{r['price']:.2f} · {ma}")
+                             f"{r['price']:.2f} — {result_text(r)}")
             if len(rs) > top:
                 lines.append(f"   … и ещё {len(rs) - top}: " + ", ".join(html.escape(r["ticker"]) for r in rs[top:top + 60]))
     lines += ["", "<i>Касание — повод открыть график, а не готовый вход. Выключить — /ma200. Не инвестиционная рекомендация.</i>"]

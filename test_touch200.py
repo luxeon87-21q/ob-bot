@@ -101,7 +101,7 @@ def test_breakdown_then_return_is_not_instant_resistance():
 def test_resistance_message_and_short_journal():
     r = dict(ma200.touch200(mirror(frame([(118, 119, 100, 115)])), P, "D", "res"), ticker="A", etf=False, new=True)
     m = ma200.build_message200([r])
-    assert "СОПРОТИВЛЕНИЕ" in m and "ПОДДЕРЖКА" not in m and "⛔" in m
+    assert "СОПРОТИВЛЕНИЕ" in m and "ПОДДЕРЖКА" not in m and "снизу" in m and "закрылась <b>ниже</b>" in m
     assert ma200.key200(r).endswith("|res") and not ma200.key200(dict(r, side="sup")).endswith("|res")
     b = journal.Book([])
     journal.collect_ma(b, dict(today="2026-12-01", touch200=[r]))
@@ -116,3 +116,26 @@ def test_resistance_message_and_short_journal():
         return y
     assert run(85)["res"] > 1.9 and run(112)["res"] < -2                  # падение — плюс, гэп через стоп — хуже −1R
     assert run(98)["st"] == "open" and run(98)["now"] == 0.4
+
+
+def test_result_text_and_order_blocks():
+    hit = lambda n, v, a: dict(ma=n, val=v, above=a, up=True, dist=0.0)
+    ob = lambda side: dict(side=side, kind="swing", top=170.4, btm=168.1, t="2026-11-02")
+    a = dict(ticker="AAA", tf="D", side="sup", price=171.0, hits=[hit("EMA 200", 169.85, True)], ob=[])
+    b = dict(a, ticker="ZZZ", hits=[hit("EMA 200", 169.85, False)], ob=[ob("bull")])
+    t = ma200.result_text(b)
+    assert "пришла сверху на EMA 200 (169.85↗), закрылась <b>ниже</b>" in t and "бычий ордер-блок (дни) 168.10–170.40, swing" in t
+    assert ma200.aligned(b) and not ma200.aligned(a) and not ma200.aligned(dict(b, side="res"))
+    assert ma200.aligned(dict(b, side="res", ob=[ob("bear")]))
+    m = ma200.build_message200([a, b])
+    assert m.index("ZZZ") < m.index("AAA") and m.count("🔥 <a") == 1                    # совпадения — первыми
+    mix = ma200.result_text(dict(a, hits=[hit("SMA 200", 170, False), hit("EMA 200", 169, True)]))
+    assert "SMA 200 (170.00↗) — закрылась <b>ниже</b>; EMA 200 (169.00↗) — закрылась <b>выше</b>" in mix
+
+
+def test_ob_at_touch_only_zones_at_price(monkeypatch):
+    z = lambda side, b, t, kind="internal": dict(side=side, kind=kind, top=t, btm=b, t="2026-11-02", dist=0.0)
+    monkeypatch.setattr(ma200, "ob_list", lambda d, k: [z("bull", 99, 101), z("bull", 98, 102, "swing"), z("bull", 80, 85), z("bear", 130, 140)])
+    got = ma200.ob_at_touch(frame([(118, 119, 100, 115)]), dict(hits=[dict(val=104.0)]))
+    assert [(o["side"], o["kind"]) for o in got] == [("bull", "swing")]
+    assert ma200.ob_at_touch(frame([(118, 119, 116, 117)]), dict(hits=[dict(val=82.0)]))[0]["top"] == 85      # 200-я внутри зоны
