@@ -8,6 +8,7 @@
     <style>
       #v-journal .jr-rule{color:var(--muted);font-size:12px;margin-top:2px;max-width:46ch;white-space:normal}
       #v-journal tr.pick{cursor:pointer} #v-journal tr.pick.on td{background:var(--panel2)}
+      #v-journal .jr-warn{color:var(--muted);font-size:12px;margin-top:2px;white-space:normal}
       #v-journal h3{font-size:15px;margin:22px 0 10px}
       #v-journal select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
       @media (max-width:700px){#v-journal .jr-rule{display:none} #v-journal td,#v-journal th{padding-left:8px;padding-right:8px} #v-journal td:not(.r):not(.mono){white-space:normal}}
@@ -43,7 +44,7 @@
     if (x.stop) return `стоп ${f(x.stop)}`;
     if (x.k === 'samurai') return `пут ${f(x.strike)} до ${day(x.till)}, премия ${f(x.prem)}`;
     if (x.k === 'ratio') return `−2×${f(x.k1)} / +4×${f(x.k2)}, выход ${day(x.till)}`;
-    if (x.k === 'hammer') return `${f(x.kl)} / ${f(x.km)} / ${f(x.kh)} до ${day(x.till)}, цена ${f(x.cost)}`;
+    if (x.k === 'hammer') return `${f(x.kl)} / ${f(x.km)} / ${f(x.kh)} до ${day(x.till)}, цена ${f(x.cost)}` + (x.buy ? `, с издержками ${f(x.buy)}` : '');
     if (x.imp) return `заложено ${num(x.imp, 1).slice(1)}%` + (x.mv != null ? `, прошла ${num(x.mv, 1).replace('+', '')}%` : `, реакция ${day(x.till)}`);
     if (x.k === 'season') return `${x.side === 'bull' ? 'рост' : 'падение'} до ${day(x.till)}`;
     return '';
@@ -52,8 +53,8 @@
   function sum() {
     $('#jrUpd').textContent = `с ${day(J.start)} · итоги по ${day(J.last_day)}`;
     $('#jrSum').innerHTML = J.stats.map(s => `<tr class="pick" data-k="${s.k}">
-      <td><b>${esc(s.name)}</b><div class="jr-rule">${esc(s.rule)}</div></td><td class="r mono">${s.n}</td>
-      <td class="r mono ${col(s.avg)}"><b>${s.n ? num(s.avg) + s.unit : '—'}</b></td>
+      <td><b>${esc(s.name)}</b><div class="jr-rule">${esc(s.rule)}</div>${s.crowd ? `<div class="jr-warn">⚠️ ${s.crowd.n} из ${s.crowd.of} акций в работе — один сектор: ${esc(s.crowd.name)}</div>` : ''}</td><td class="r mono">${s.n}</td>
+      <td class="r mono ${col(s.avg)}"><b>${s.n ? num(s.avg) + s.unit : '—'}</b>${s.avg0 != null ? `<div class="jr-warn">без издержек ${num(s.avg0) + s.unit}</div>` : ''}</td>
       <td class="r mono hide-sm">${s.lo == null ? '—' : num(s.lo) + ' … ' + num(s.hi)}</td>
       <td class="r mono hide-sm">${s.win == null ? '—' : Math.round(s.win) + '%'}</td>
       <td class="r mono hide-sm">${s.ex == null ? '—' : num(s.ex) + '%'}</td><td class="r mono hide-sm">${s.open}</td>

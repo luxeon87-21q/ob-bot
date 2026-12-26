@@ -49,7 +49,9 @@ def test_options():
     assert one(p, [100, 99, 95, 90])["res"] == round(-4 / 95 * 100, 2)
     assert one(p, [100, 99, 98], last="2026-12-03")["st"] == "open"
     f = dict(k="hammer", kl=100, km=105, kh=110, cost=1.0, till="2026-12-04")
-    assert one(f, [100, 101, 103, 105])["res"] == 400 and one(f, [100, 101, 103, 115])["res"] == -100
+    w = one(dict(f, buy=2.0), [100, 101, 103, 105])
+    assert w["res0"] == 400 and w["res"] == round(((5 - J.OPT_EXIT) / 2 - 1) * 100, 2)
+    assert one(f, [100, 101, 103, 115])["res"] == -100
     e = dict(imp=6.0, base="2026-12-03", till="2026-12-04")
     assert one(dict(e, k="earn_sell"), [100, 100, 100, 104])["res"] == 2 and one(dict(e, k="earn_buy"), [100, 100, 100, 90])["res"] == 4
     r = dict(k="ratio", k1=95, k2=90, prem=0.5, margin=1000, till="2026-12-04", e2="2027-01-15")
@@ -102,3 +104,36 @@ def test_last_closed_day():
     f = lambda s: J.last_closed_day(pd.Timestamp(s, tz=J.ET))
     assert f("2026-12-24 13:30") == "2026-12-24" and f("2026-12-24 12:00") == "2026-12-23"
     assert f("2026-12-26 05:00") == "2026-12-24"
+
+
+def fly(**k):
+    legs = [dict(ask=2.0, bid=1.8), dict(ask=0.6, bid=0.5), dict(ask=0.3, bid=0.1)]
+    return dict(dict(kl=100, km=105, kh=110, cost=1.0, exp="2026-12-24", ok=True, legs=legs), **k)
+
+
+def test_fly_entry():
+    assert J.fly_entry(fly()) == round(2.0 + 0.3 - 1.0 + J.OPT_FEE, 3)                  # крылья по аску, середина по биду
+    assert J.fly_entry(fly(legs=[dict(ask=None)] * 3)) == round(1.04 + J.OPT_FEE, 3)
+    wide = [dict(ask=9.0), dict(bid=0.0), dict(ask=2.0)]
+    assert J.fly_entry(fly(legs=wide)) == round(5 + J.OPT_FEE, 3)                       # не дороже ширины
+
+
+def test_old_flies_get_costs():
+    snap = dict(_day="2026-11-28", rows=[dict(ticker="A", day="2026-11-27", close=100, flies=[fly()])])
+    x = dict(id="hammer|A|2026-11-27", k="hammer", t="A", day="2026-11-27", kl=100, km=105, kh=110, cost=1.0,
+             till="2026-12-24", st="done", res=300.0)
+    assert J.add_fly_costs([x], [snap]) == 1
+    assert x["res0"] == 300 and x["res"] == round(((4 - J.OPT_EXIT) / x["buy"] - 1) * 100, 2)
+    was = dict(x)
+    assert J.add_fly_costs([x], [snap]) == 0 and x == was                               # второй раз не пересчитываем
+
+
+def test_sector_crowd():
+    xs = [dict(k="hammer", t=t, st="open", day="2026-12-18") for t in ("XOM", "CVX", "SHEL", "MET")]
+    asked = []
+    J.add_sectors(xs, {"XOM": "Energy", "CVX": "Energy", "MET": "Financials"}, lambda t: asked.append(t) or "Energy")
+    assert asked == ["SHEL"]
+    s = next(s for s in J.stats(xs) if s["k"] == "hammer")
+    assert (s["crowd"]["n"], s["crowd"]["of"], s["crowd"]["name"]) == (3, 4, "Энергетика")
+    assert "3 из 4 акций" in J.build_message(dict(last_day="2026-12-24", stats=[s], ideas=xs))
+    assert J.crowd(xs[1:]) is None                                                      # меньше трёх — не скопление

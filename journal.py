@@ -32,6 +32,10 @@ ET = "America/New_York"
 START = "2026-11-05"          # раньше правила сканеров ещё менялись
 COST = 0.0005                 # издержки на сторону для сделок с акциями
 HOR4 = 20                     # свечей 4H
+OPT_FEE = 4 * 0.0065          # комиссия за 4 контракта бабочки, $ на акцию
+OPT_EXIT = OPT_FEE + 4 * 0.01  # выход: комиссия и цент проскальзывания на контракт (как в hammer.FRICTION)
+SEC_MIN, SEC_SHARE = 3, 0.4   # «скопление»: от 3 идей в работе и от 40% всех идей этого вида — из одного сектора
+SEC_LOOKUPS = 60              # запросов сектора к Yahoo за один прогон
 MA_DAYS = {"D": 20, "W": 65, "M": 126}
 MIN_N = 30                    # меньше — «мало данных»
 MIN_WEEKS = 8                 # на меньшем числе недель разброс не оценить: выводы были бы поспешными
@@ -53,7 +57,8 @@ RULES = {
                                           "если бида нет — это «оценка снизу», в среднее не входит; % от залога"),
     "earn_sell": ("Отчёт: опционы дороже истории", "%", "продан стрэддл: заложенный ход минус фактический ход в день реакции, % от цены акции"),
     "earn_buy": ("Отчёт: опционы дешевле истории", "%", "куплен стрэддл: фактический ход минус заложенный, % от цены акции"),
-    "hammer": ("Хаммер + бабочка", "%", "первая бабочка из списка, держим до экспирации; % от уплаченной цены"),
+    "hammer": ("Хаммер + бабочка", "%", "первая бабочка из списка, держим до экспирации; покупаем по аску, продаём по биду, "
+                                       "плюс комиссии; % от уплаченной цены"),
 }
 
 
@@ -192,13 +197,49 @@ def collect_earnings(b: Book, d: dict) -> None:
             b.add(dict(id=idx, k=k, t=r["ticker"], day=day, px=r["price"], imp=imp, base=str(base), till=r["react"]))
 
 
+def fly_entry(f: dict) -> float:
+    """Сколько реально стоит войти в бабочку: крылья по аску, середина по биду, плюс комиссия.
+    Нет котировок — цена сканера и цент на контракт. Дороже ширины крыла бабочка стоить не может."""
+    lo, mid, hi = (f.get("legs") or [{}] * 3)
+    if lo.get("ask") and hi.get("ask") and mid.get("bid") is not None:
+        p = lo["ask"] + hi["ask"] - 2 * mid["bid"]
+    else:
+        p = f["cost"] + 0.04
+    return round(min(max(p, 0.01), f["km"] - f["kl"]) + OPT_FEE, 3)
+
+
+def fly_result(x: dict, pay: float) -> tuple:
+    """Итог бабочки, % от цены: (с издержками, без издержек). pay — выплата на экспирации."""
+    buy = x.get("buy") or x["cost"] + OPT_EXIT
+    net = (max(0.0, pay - OPT_EXIT) / buy - 1) * 100
+    return round(net, 2), round(max(-100.0, (pay / x["cost"] - 1) * 100), 2)
+
+
+def add_fly_costs(ideas: List[dict], snaps: List[dict]) -> int:
+    """Бабочкам, записанным до учёта издержек, — цена входа из снимков сканера; итог закрытых пересчитывается."""
+    old = {x["id"]: x for x in ideas if x["k"] == "hammer" and "buy" not in x}
+    n = 0
+    for d in snaps if old else []:
+        for r in d.get("rows", []):
+            x = old.get(f"hammer|{r['ticker']}|{r.get('day') or d['_day']}")
+            f = x and next((f for f in r.get("flies", []) if f.get("exp") == x["till"] and f["kl"] == x["kl"]
+                            and f["km"] == x["km"] and f["cost"] == x["cost"]), None)
+            if not f or "buy" in x:
+                continue
+            x["buy"] = fly_entry(f)
+            if x["st"] == "done":
+                x["res"], x["res0"] = fly_result(x, (x["res"] / 100 + 1) * x["cost"])
+            n += 1
+    return n
+
+
 def collect_hammer(b: Book, d: dict) -> None:
     for r in d.get("rows", []):
         f = next((x for x in r.get("flies", []) if x.get("ok") and x.get("cost", 0) > 0), None)
         day = r.get("day") or d["_day"]
         if f:
             b.add(dict(id=f"hammer|{r['ticker']}|{day}", k="hammer", t=r["ticker"], day=day, px=r["close"],
-                       kl=f["kl"], km=f["km"], kh=f["kh"], cost=f["cost"], till=f["exp"]))
+                       kl=f["kl"], km=f["km"], kh=f["kh"], cost=f["cost"], buy=fly_entry(f), till=f["exp"]))
 
 
 # ======================================================================== итоги
@@ -339,7 +380,8 @@ def settle_daily(x: dict, df: pd.DataFrame, spy, last_day: str, put_bid=None) ->
             x["st"] = "est"
     elif k == "hammer":
         v = max(0.0, s - x["kl"]) - 2 * max(0.0, s - x["km"]) + max(0.0, s - x["kh"])
-        _done(x, max(-100.0, (v / x["cost"] - 1) * 100), end)
+        net, x["res0"] = fly_result(x, v)
+        _done(x, net, end)
     elif k in ("earn_sell", "earn_buy"):
         p = df[df.index <= pd.Timestamp(x["base"])]
         if not len(p) or d.index[-1] != pd.Timestamp(x["till"]):
@@ -348,6 +390,57 @@ def settle_daily(x: dict, df: pd.DataFrame, spy, last_day: str, put_bid=None) ->
         mv = abs(s / float(p["close"].iloc[-1]) - 1) * 100
         x["mv"] = round(mv, 2)
         _done(x, (x["imp"] - mv) if k == "earn_sell" else (mv - x["imp"]), end)
+
+
+# ======================================================================== секторы
+# названия Yahoo → GICS
+YAHOO_SEC = {"Technology": "Information Technology", "Financial Services": "Financials", "Healthcare": "Health Care",
+             "Consumer Cyclical": "Consumer Discretionary", "Consumer Defensive": "Consumer Staples",
+             "Basic Materials": "Materials"}
+
+
+def yahoo_sector(t: str) -> Optional[str]:
+    import yfinance as yf
+    try:
+        i = yf.Ticker(t.replace(".", "-")).info
+        return "ETF" if i.get("quoteType") == "ETF" else i.get("sector")
+    except Exception as e:
+        log.debug("сектор %s: %s", t, e)
+        return None
+
+
+def add_sectors(ideas: List[dict], gics: Dict[str, str], lookup=yahoo_sector) -> None:
+    """Сектор (GICS) каждой идее в работе: S&P 500 — из справочника, остальные — Yahoo, один раз на тикер."""
+    known = {x["t"].replace(".", "-"): x["sec"] for x in ideas if x.get("sec")}
+    known.update({t.replace(".", "-"): s for t, s in gics.items()})
+    left, tried = SEC_LOOKUPS, set()
+    for x in sorted((x for x in ideas if x["st"] in ("open", "wait") and not x.get("sec")), key=lambda x: x["k"] != "hammer"):
+        t = x["t"].replace(".", "-")
+        if t not in known and t not in tried and left > 0:
+            left -= 1
+            tried.add(t)
+            s = lookup(t)
+            if s:
+                known[t] = YAHOO_SEC.get(s, s)
+        if known.get(t):
+            x["sec"] = known[t]
+
+
+def crowd(xs: List[dict]) -> Optional[dict]:
+    """Скопление: заметная часть идей в работе — из одного сектора (один и тот же риск). Считаем разные акции."""
+    act = {x["t"]: x.get("sec") for x in xs if x["st"] in ("open", "wait")}
+    cnt: Dict[str, int] = {}
+    for s in act.values():
+        if s and s != "ETF":
+            cnt[s] = cnt.get(s, 0) + 1
+    if not cnt:
+        return None
+    s = max(cnt, key=cnt.get)
+    if cnt[s] < SEC_MIN or cnt[s] < SEC_SHARE * len(act):
+        return None
+    import market
+    ru = {g: name for name, g in market.SECTORS.values()}
+    return dict(sec=s, name=ru.get(s, s), n=cnt[s], of=len(act))
 
 
 # ======================================================================== сводка
@@ -360,6 +453,9 @@ def stats(ideas: List[dict]) -> List[dict]:
         d = [x for x in xs if x["st"] == "done"]
         s = dict(k=k, name=name, unit=unit, rule=rule, n=len(d), open=sum(x["st"] in ("open", "wait") for x in xs),
                  nofill=sum(x["st"] == "nofill" for x in xs), verdict="мало данных", lean=0)
+        c = crowd(xs)
+        if c:
+            s["crowd"] = c
         if d:
             r = np.array([x["res"] for x in d], float)
             ex = [x["ex"] for x in d if x.get("ex") is not None]
@@ -369,6 +465,9 @@ def stats(ideas: List[dict]) -> List[dict]:
             for x in d:                                      # идеи одной недели зависимы — считаем разброс по неделям
                 g.setdefault("%d-%02d" % date.fromisoformat(x["day"]).isocalendar()[:2], []).append(x["res"])
             s["weeks"] = len(g)
+            r0 = [x["res0"] for x in d if x.get("res0") is not None]
+            if r0:
+                s["avg0"] = round(float(np.mean(r0)), 3)          # до издержек, для сравнения
             if len(d) >= MIN_N and len(g) >= MIN_WEEKS:
                 a = np.array([[sum(v), len(v)] for v in g.values()], float)
                 i = np.random.default_rng(0).integers(0, len(a), (4000, len(a)))
@@ -384,6 +483,11 @@ def _s(v, unit) -> str:
     return "—" if v is None else f"{v:+.2f}{unit}".replace(".", ",")
 
 
+def _crowd(s: dict) -> str:
+    c = s.get("crowd")
+    return f"\n   ⚠️ {c['n']} из {c['of']} акций в работе — один сектор: {html.escape(c['name'])}" if c else ""
+
+
 def build_message(res: dict) -> str:
     icon = {1: "🟢", -1: "🔴", 0: "⚪"}
     week = str(date.fromisoformat(res["last_day"]) - timedelta(days=7))
@@ -392,13 +496,14 @@ def build_message(res: dict) -> str:
              "% — от залога, цены акции или уплаченной премии (правила — на сайте).</i>", ""]
     for s in res["stats"]:
         if not s["n"]:
-            lines.append(f"⚪ {s['name']}: итогов ещё нет, в работе {s['open']}")
+            lines.append(f"⚪ {s['name']}: итогов ещё нет, в работе {s['open']}" + _crowd(s))
             continue
         fresh = [x["res"] for x in res["ideas"] if x["k"] == s["k"] and x["st"] == "done" and x["end"] > week]
         lines.append(f"{icon[s['lean']]} <b>{html.escape(s['name'])}</b>: {_s(s['avg'], s['unit'])} в среднем · {s['n']} итогов · "
                      f"в плюсе {s['win']:.0f}%\n   {s['verdict']}"
                      + (f" · за неделю {_s(float(np.mean(fresh)), s['unit'])} ({len(fresh)})" if fresh else "")
-                     + (f" · в работе {s['open']}" if s["open"] else ""))
+                     + (f" · в работе {s['open']}" if s["open"] else "")
+                     + (f"\n   без издержек было бы {_s(s['avg0'], s['unit'])}" if s.get("avg0") is not None else "") + _crowd(s))
     lines += ["", "<i>🟢 / 🔴 — плюс или минус статистически заметен, ⚪ — случайность не исключена. Все идеи — вкладка «Журнал» на сайте. "
               "Отключить — /journal. Не инвестиционная рекомендация.</i>"]
     return "\n".join(lines)
@@ -494,6 +599,8 @@ def main():
     # с запасом 3 дня: коммиты могли появиться, пока шёл прошлый прогон; повторы отсекаются по id
     since = _add_days(prev["last_day"], -3) if prev.get("last_day") else START
     collect(b, since)
+    if any(x["k"] == "hammer" and "buy" not in x for x in b.ideas):
+        log.info("издержки бабочек дописаны: %d", add_fly_costs(b.ideas, snapshots("hammer", START)))
     last_day = last_closed_day(now)
     for x in b.ideas:
         if x["k"] == "ratio" and x["st"] == "done" and x.get("mark") == "intrinsic":
@@ -522,6 +629,11 @@ def main():
             log.warning("%s: %s", x["id"], e)
     if act and miss > 0.5 * len(act):
         raise RuntimeError(f"нет цен по {miss} из {len(act)} идей — журнал не сохраняю")
+    try:
+        gics = {r["ticker"]: r["sector"] for r in json.loads((BASE / "cache" / "universe_sp500_gics.json").read_text(encoding="utf-8"))}
+    except Exception:
+        gics = {}
+    add_sectors(b.ideas, gics)
     b.ideas.sort(key=lambda x: (x["day"], x["id"]))
     res = dict(updated=now.isoformat(timespec="seconds"), last_day=last_day, start=START, sent=prev.get("sent"),
                stats=stats(b.ideas), ideas=b.ideas[-KEEP:])
