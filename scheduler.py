@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+import hammer_slots
 import nyse
 
 CACHE = Path(__file__).resolve().parent / "cache"
@@ -69,6 +70,11 @@ def due(now: datetime) -> list:
         fri = (d - timedelta(days=1)).isoformat()
         if (_load("hammer.json").get("week") or "") < fri:
             out.append(("hammer_scan.yml", fri))
+    s = hammer_slots.slot(d, hm)                      # хаммер: предварительный сигнал и цены входа
+    if s and _load("hammer_live.json").get("slot") != s[1]:
+        h = _load("hammer.json")
+        if s[0] == "pre" or (h.get("rows") and h.get("week") and hammer_slots.week_live(h["week"], d)):
+            out.append(("hammer_live.yml", s[1]))
     return out
 
 

@@ -56,7 +56,7 @@ COMMANDS = [
     {"command": "rsi", "description": "Дивергенция RSI(9) 4H: вкл / выкл"},
     {"command": "ob", "description": "Ордер-блоки: вкл / выкл"},
     {"command": "season", "description": "Сезонность (пн и пт): вкл / выкл"},
-    {"command": "hammer", "description": "Хаммер + бабочка (сб): вкл / выкл"},
+    {"command": "hammer", "description": "Хаммер + бабочка: сигналы и цена входа — вкл / выкл"},
     {"command": "samurai", "description": "Самурай — продажа путов (2 раза в день): вкл / выкл"},
     {"command": "ma200", "description": "Своя скользящая — подход к средней (по будням): вкл / выкл"},
     {"command": "market", "description": "Панель рынка — широта и компоненты SPX (по будням): вкл / выкл"},
@@ -158,7 +158,7 @@ def mode_text(sub: dict) -> str:
           else "📉📈 Дивергенция RSI: <b>выключена</b> (включить — /rsi)")
     se = ("📅 Сезонность (пн и пт): <b>включена</b>" if sub.get("season", True)
           else "📅 Сезонность: <b>выключена</b> (включить — /season)")
-    hm = ("🔨 Хаммер + бабочка (сб): <b>включён</b>" if sub.get("hammer", True)
+    hm = ("🔨 Хаммер + бабочка — сигнал до закрытия недели, цена входа: <b>включён</b>" if sub.get("hammer", True)
           else "🔨 Хаммер + бабочка: <b>выключен</b> (включить — /hammer)")
     sm = ("🗡 Самурай — продажа путов (2 раза в день): <b>включён</b>" if sub.get("samurai", True)
           else "🗡 Самурай: <b>выключен</b> (включить — /samurai)")

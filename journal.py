@@ -242,6 +242,17 @@ def collect_hammer(b: Book, d: dict) -> None:
                        kl=f["kl"], km=f["km"], kh=f["kh"], cost=f["cost"], buy=fly_entry(f), till=f["exp"]))
 
 
+def collect_live(b: Book, d: dict) -> None:
+    """Первая проверка при открытом рынке (hammer_live.py): цена входа по живым котировкам вместо субботних."""
+    for r in d.get("rows", []) if d.get("kind") == "live" else []:
+        x = b.by_id.get(f"hammer|{r['ticker']}|{r['day']}")
+        if not x or x.get("live") or x["st"] != "open":
+            continue
+        f = next((f for f in r["flies"] if f["exp"] == x["till"] and f["kl"] == x["kl"] and f["km"] == x["km"]), None)
+        if f and f.get("now") and (f.get("mid") or 0) > 0.01:
+            x.update(buy=round(min(f["now"], f["width"]) + OPT_FEE, 3), cost=f["mid"], live=1)
+
+
 # ======================================================================== итоги
 def trade(o, h, l, c, i: int, hor: int, stop: float, tgt: Optional[float] = None, r: float = 2.0,
           edge: Optional[float] = None) -> dict:
@@ -575,7 +586,7 @@ def collect(b: Book, since: str) -> None:
         lines = []
     collect_4h(b, lines, lambda t: options.passes(oi, t, s["oi_min"]))
     for name, fn in (("ma200", collect_ma), ("seasonal", collect_season), ("samurai", collect_samurai),
-                     ("ratio", collect_ratio), ("earnings", collect_earnings), ("hammer", collect_hammer)):
+                     ("ratio", collect_ratio), ("earnings", collect_earnings), ("hammer", collect_hammer), ("hammer_live", collect_live)):
         for d in snapshots(name, since):
             try:
                 fn(b, d)

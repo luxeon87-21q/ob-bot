@@ -554,6 +554,7 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
       <span class="switch" id="hmAll" role="switch" aria-checked="false" title="Показать и бабочки, где кредит меньше 50% дебета"><i></i>Показывать не прошедшие 50%</span>
       <span class="count" id="hmCount"></span>
     </div>
+    <div id="hmLive"></div>
     <div id="hmCards"><div class="card"><div class="empty">Загрузка…</div></div></div>
 
     <div class="sect">По свече прошли, по опционам — нет <span id="hmRestN"></span></div>
@@ -808,6 +809,7 @@ function staticPath(p) {
   if (p.startsWith('/api/trader')) return 'data/trader.json';
   if (p.startsWith('/api/journal')) return 'data/journal.json';
   if (p.startsWith('/api/rsidiv_test')) return 'data/rsidiv_test.json';
+  if (p.startsWith('/api/hammer_live')) return 'data/hammer_live.json';
   if (p.startsWith('/api/hammer')) return 'data/hammer.json';
   if (p.startsWith('/api/chart/')) return 'data/chart/' + p.slice(11) + '.json';
   return p;
@@ -1383,7 +1385,7 @@ async function loadFund(t) {
 $('#fdForm').onsubmit = e => { e.preventDefault(); const t = $('#fdInput').value.trim(); if (t) location.hash = 'fund/' + t.toUpperCase(); };
 
 /* ---------- хаммер + бабочка ---------- */
-let ham = null, hamBt = null, hmAll = store.get('hmAll', false);
+let ham = null, hamLv = null, hamBt = null, hmAll = store.get('hmAll', false);
 const n2 = (x, d = 2) => x == null ? '—' : Number(x).toLocaleString('ru-RU', {minimumFractionDigits: d, maximumFractionDigits: d});
 const ks = x => Number(x).toLocaleString('ru-RU', {maximumFractionDigits: 2});
 const ddmm = iso => iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) : '—';
@@ -1412,7 +1414,23 @@ function flyHtml(c, f) {
       <dt>Наклон IV</dt><dd>${f.skew == null ? '—' : `<span class="${f.skew > 0 ? 'up' : ''}">${f.skew > 0 ? '+' : ''}${n2(f.skew, 1)} п.</span> <span class="time">${n2(L.iv, 0)}→${n2(M.iv, 0)}%</span>`}</dd>
     </dl>${warn.length ? `<div class="warn">⚠️ ${warn.join('<br>⚠️ ')}</div>` : ''}</div>`;
 }
+function renderHamLive() {
+  const el = $('#hmLive'), v = hamLv;
+  // предварительный список показываем до субботнего, цены входа — пока это сигналы последней недели
+  if (!v || !(v.rows || []).length || (ham && ham.week && (v.kind === 'pre' ? v.week <= ham.week : v.week !== ham.week))) { el.innerHTML = ''; return; }
+  const ST = {enter: ['bull', 'можно входить'], dear: ['gray', 'дорого — ждать'], credit: ['gray', 'кредит < 50%'], broken: ['bear', 'сигнал отменён'], target: ['gray', 'цель достигнута']};
+  const m = v.made;
+  el.innerHTML = `<div class="sect">${v.kind === 'pre' ? 'Предварительно: неделя ещё не закрыта' : 'Цена входа'} <span>котировки ${ddmm(m)} ${m.slice(11, 16)} NY, задержка ≈15 мин</span></div>
+    <div class="card tbl-wrap"><table><thead><tr><th>Тикер</th><th>Совет</th><th>Бабочка</th><th class="r" title="Середина спреда">Лимит</th><th class="r">Поднять до</th><th class="r" title="Дороже прибыль меньше трёх цен бабочки">Потолок</th><th class="r hide-sm" title="Крылья по аску, середина по биду">Купить сразу</th></tr></thead><tbody>`
+    + v.rows.map(r => { const p = r.flies[0] || {}, s = ST[r.st] || ['gray', 'нет котировок'], go = r.st === 'enter';
+      return `<tr><td><a href="${tvW(r.ticker)}" target="_blank" rel="noopener"><b>${esc(r.ticker)}</b></a> <span class="time mono">${n2(r.px)}</span></td>
+      <td><span class="badge ${s[0]}">${s[1]}</span>${p.wide && (go || r.st === 'dear') ? ' <span title="Широкий спред: проверьте цену в терминале">⚠️</span>' : ''}</td>
+      <td class="mono">${p.exp ? `${ddmm(p.exp)} · ${ks(p.kl)} / ${ks(p.km)} / ${ks(p.kh)}` : '—'}</td>
+      <td class="r mono">${go ? `<b>${n2(p.limit)}</b>` : p.mid != null ? `<span class="time">≈${n2(p.mid)}</span>` : '—'}</td><td class="r mono">${go ? n2(p.upto) : '—'}</td>
+      <td class="r mono">${n2(p.cap)}</td><td class="r mono hide-sm">${n2(p.now)}</td></tr>`; }).join('') + '</tbody></table></div>';
+}
 function renderHammer() {
+  renderHamLive();
   if (!ham || !ham.week) {
     $('#hmCards').innerHTML = '<div class="card"><div class="empty">Сканер ещё не запускался — он считает по субботам по закрытию пятницы</div></div>';
     $('#hmRest').innerHTML = '<tr><td colspan="6" class="empty">—</td></tr>';
@@ -2104,6 +2122,7 @@ async function loadAll() {
   OI = {}; if (snap) for (const r of snap.rows) OI[r.ticker] = r.oi;
   try { seas = await api('/api/seasonal'); } catch (e) { seas = null; }
   try { ham = await api('/api/hammer'); } catch (e) { ham = null; }
+  try { hamLv = await api('/api/hammer_live'); } catch (e) { hamLv = null; }
   try { hamBt = await api('/api/hammer_backtest'); } catch (e) { hamBt = null; }
   try { sam = await api('/api/samurai'); } catch (e) { sam = null; }
   try { ma2 = await api('/api/ma200'); } catch (e) { ma2 = null; }

@@ -330,14 +330,14 @@ DTE_MIN, DTE_MAX = 24, 35
 SITE_URL = "https://luxeon87-21q.github.io/ob-bot/#hammer"
 
 
-def candidates(hist: Dict[str, pd.DataFrame]) -> tuple:
-    """Тикеры, у которых последняя закрытая неделя — сигнал. Возвращает (неделя, список)."""
+def candidates(hist: Dict[str, pd.DataFrame], live: bool = False) -> tuple:
+    """Тикеры, у которых последняя закрытая неделя — сигнал. Возвращает (неделя, список). live — вместе с текущей неделей."""
     weeks = {}
     for t, df in hist.items():
         df = df.dropna(subset=["open", "high", "low", "close"])
         if len(df) < 300:
             continue
-        w = weekly(df)
+        w = weekly(df, complete_only=not live)
         if len(w) < SMA_WEEKS + 2:
             continue
         weeks[t] = w
@@ -469,12 +469,12 @@ def options_for(c: dict) -> dict:
     return c
 
 
-def scan(tickers: List[str]) -> dict:
+def scan(tickers: List[str], live: bool = False) -> dict:
     import seasonal
     hist = seasonal.download(sorted(set(tickers)), 2)
     SPp = seasonal.Params(min_price=MIN_PRICE, min_dvol=MIN_DVOL)
     hist = {t: df for t, df in hist.items() if seasonal.liquid(df, SPp)}
-    week, cand = candidates(hist)
+    week, cand = candidates(hist, live)
     log.info("неделя %s: по свече прошли %d из %d", week, len(cand), len(hist))
     import time
     # сразу после массовой загрузки свечей Yahoo временно отдаёт пустые цепочки опционов — даём ему остыть
@@ -514,6 +514,18 @@ def _f(x, d=2):
     return "—" if x is None else f"{x:,.{d}f}".replace(",", " ")
 
 
+def unconfirmed(res: dict) -> List[str]:
+    """Тикеры предварительного сигнала (hammer_live.py, до закрытия недели), которые по закрытию не прошли."""
+    try:
+        p = json.loads((BASE / "cache" / "hammer_live.json").read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    if p.get("kind") != "pre" or p.get("week") != res["week"]:
+        return []
+    ok = {c["ticker"] for c in res["rows"]}
+    return [r["ticker"] for r in p.get("rows", []) if r["ticker"] not in ok]
+
+
 def build_message(res: dict) -> str:
     wk = res["week"]
     head = (f"🔨 <b>Хаммер + бабочка</b> — неделя до {wk[8:10]}.{wk[5:7]}\n"
@@ -535,7 +547,12 @@ def build_message(res: dict) -> str:
                 + (f"\n  ⚠️ отчёт {c['earnings'][8:10]}.{c['earnings'][5:7]}" if c.get("earnings") and c["earnings"] <= f["exp"] else "")
                 + (f"\n  ⚠️ старые цены: {', '.join(_f(k, 1) for k in f['stale'])}" if f["stale"] else "")
                 + ("\n  ⚠️ подозрительно дёшево — проверьте цены в терминале" if f.get("suspect") else ""))
-    lines.append(f"\n🌐 {SITE_URL}\n⚠️ Цены — последние сделки пятницы. Не инвестиционная рекомендация.")
+    bad = unconfirmed(res)
+    if bad:
+        lines.append("\n❌ Предварительный сигнал не подтвердился по закрытию: " + ", ".join(bad))
+    if res["rows"]:
+        lines.append("\n⏰ Точную цену входа пришлю после открытия рынка.")
+    lines.append(f"\n🌐 {SITE_URL}\n⚠️ Цены — последние сделки недели. Не инвестиционная рекомендация.")
     return "\n".join(lines)
 
 
