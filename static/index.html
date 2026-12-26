@@ -554,7 +554,7 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
       <span class="switch" id="hmAll" role="switch" aria-checked="false" title="Показать и бабочки, где кредит меньше 50% дебета"><i></i>Показывать не прошедшие 50%</span>
       <span class="count" id="hmCount"></span>
     </div>
-    <div id="hmLive"></div>
+    <div id="hmLive" style="margin-bottom:16px"></div>
     <div id="hmCards"><div class="card"><div class="empty">Загрузка…</div></div></div>
 
     <div class="sect">По свече прошли, по опционам — нет <span id="hmRestN"></span></div>
@@ -1417,7 +1417,8 @@ function flyHtml(c, f) {
 function renderHamLive() {
   const el = $('#hmLive'), v = hamLv;
   // предварительный список показываем до субботнего, цены входа — пока это сигналы последней недели
-  if (!v || !(v.rows || []).length || (ham && ham.week && (v.kind === 'pre' ? v.week <= ham.week : v.week !== ham.week))) { el.innerHTML = ''; return; }
+  el.style.display = '';
+  if (!v || !(v.rows || []).length || (ham && ham.week && (v.kind === 'pre' ? v.week <= ham.week : v.week !== ham.week))) { el.innerHTML = ''; el.style.display = 'none'; return; }
   const ST = {enter: ['bull', 'можно входить'], dear: ['gray', 'дорого — ждать'], credit: ['gray', 'кредит < 50%'], broken: ['bear', 'сигнал отменён'], target: ['gray', 'цель достигнута']};
   const m = v.made;
   el.innerHTML = `<div class="sect">${v.kind === 'pre' ? 'Предварительно: неделя ещё не закрыта' : 'Цена входа'} <span>котировки ${ddmm(m)} ${m.slice(11, 16)} NY, задержка ≈15 мин</span></div>
