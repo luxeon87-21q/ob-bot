@@ -2,23 +2,13 @@
 Telegram-бот: подписчики, их команды и рассылка сигналов.
 
 Бот открыт для всех. Команды (в личку боту):
-  /start     — подписаться на сигналы
-  /stop      — отписаться
-  /only_new  — присылать только новые ордер-блоки (по умолчанию)
-  /all       — присылать все сигналы (новые OB + касания)
-  /settings  — показать текущий режим
-  /wolfe     — включить/выключить волны Вульфа (отдельная функция)
-  /rsi       — включить/выключить бычью дивергенцию RSI(9) (rsidiv.py)
-  /ob        — включить/выключить ордер-блоки
-  /season    — включить/выключить пятничный отчёт по сезонности (seasonal.py)
-  /smc       — включить/выключить возврат к пробою 4H (smc.py, раз в час)
-  /hammer    — включить/выключить субботний отчёт «хаммер + бабочка» (hammer.py)
-  /samurai   — включить/выключить сканер продажи путов «Самурай» (samurai.py, 2 раза в день)
-  /ma200     — включить/выключить касания SMA/EMA 200 (ma200.py, по будням)
-  /market    — включить/выключить панель рынка: широта, термометр, компоненты SPX у средних (market.py, по будням)
-  /earnings  — отчёты, которые играются сегодняшними опционами: заложенный ход против истории (earnings.py)
-  /fund TICKER — карточка компании: выручка, маржа, EPS по кварталам (fundamentals.py)
-  /earnings_daily — включить/выключить рассылку по отчётам (по будням после открытия)
+  /start, /stop — подписаться и отписаться
+  /settings     — кнопки: что присылать и риск на сделку
+  /earnings     — отчёты, которые играются сегодняшними опционами (earnings.py)
+  /fund TICKER  — карточка компании: выручка, маржа, EPS по кварталам (fundamentals.py)
+  /risk 500     — своя сумма риска для «Хаммера»
+Команды отдельных функций (/smc, /hammer, /wolfe… — список FEATURES) переключают их и отвечают одной строкой;
+/only_new и /all — ордер-блоки без первого касания и с ним.
 
 Подписчики хранятся в cache/tg_settings.enc — зашифрованно (Fernet, ключ в переменной
 TG_STATE_KEY = секрет GitHub). Внутри тот же JSON:
@@ -50,25 +40,30 @@ LEGACY_CHAT_FILE = BASE / "cache" / "chat_id"
 SITE_URL = "https://luxeon87-21q.github.io/ob-bot/"
 log = logging.getLogger("ob_bot.tg")
 
+# что бот присылает: ключ настройки, значок, короткое имя (кнопка), «включён / включена…», пояснение, команды
+FEATURES = [
+    ("ob", "📦", "Ордер-блоки", "ы", "новые бычьи зоны на 4H", ("/ob",)),
+    ("smc", "🎯", "SMC", "", "вход на возврате к пробою 4H", ("/smc",)),
+    ("wolfe", "🌊", "Волны Вульфа", "ы", "бычьи, на 4H", ("/wolfe", "/вульф")),
+    ("rsidiv", "📈", "Дивергенция RSI", "а", "разворот вверх на 4H", ("/rsi", "/дивергенция")),
+    ("ma200", "📍", "Касание 200-й", "о", "цена у средней за 200 дней или недель", ("/ma200",)),
+    ("hammer", "🔨", "Хаммер", "", "бабочка: сигнал и цена входа", ("/hammer", "/хаммер")),
+    ("samurai", "🗡", "Самурай", "", "продажа путов, 2 раза в день", ("/samurai", "/самурай")),
+    ("season", "📅", "Сезонность", "а", "по понедельникам и пятницам", ("/season", "/сезон")),
+    ("earnings", "📊", "Отчёты", "ы", "опционы под отчёты, раз в день", ("/earnings_daily",)),
+    ("market", "🧭", "Рынок", "", "общая картина, раз в день", ("/market", "/рынок")),
+    ("journal", "📒", "Журнал", "", "итоги всех идей, по субботам", ("/journal", "/журнал")),
+]
+BY_KEY = {f[0]: f for f in FEATURES}
+BY_CMD = {c: f[0] for f in FEATURES for c in f[5]}
+RISKS = (100, 250, 500, 1000)
+
+# меню Telegram — только главное; команды отдельных функций (/smc, /hammer…) тоже работают
 COMMANDS = [
-    {"command": "only_new", "description": "Ордер-блоки: только новые"},
-    {"command": "all", "description": "Бычьи ордер-блоки: новые и первое касание"},
-    {"command": "wolfe", "description": "Волны Вульфа: вкл / выкл"},
-    {"command": "rsi", "description": "Дивергенция RSI(9) 4H: вкл / выкл"},
-    {"command": "ob", "description": "Ордер-блоки: вкл / выкл"},
-    {"command": "season", "description": "Сезонность (пн и пт): вкл / выкл"},
-    {"command": "hammer", "description": "Хаммер + бабочка: сигналы и цена входа — вкл / выкл"},
-    {"command": "risk", "description": "Хаммер: риск на сделку в $, бот посчитает количество — /risk 500"},
-    {"command": "smc", "description": "SMC — возврат к пробою 4H: ожидание и вход — вкл / выкл"},
-    {"command": "samurai", "description": "Самурай — продажа путов (2 раза в день): вкл / выкл"},
-    {"command": "ma200", "description": "Касание SMA/EMA 200 на днях и неделях: вкл / выкл"},
-    {"command": "market", "description": "Панель рынка — широта и компоненты SPX (по будням): вкл / выкл"},
+    {"command": "settings", "description": "Настройки: что присылать, риск на сделку"},
     {"command": "earnings", "description": "Отчёты сегодня: заложенный ход против истории"},
-    {"command": "earnings_daily", "description": "Отчёты — рассылка после открытия (по будням): вкл / выкл"},
     {"command": "fund", "description": "Компания: выручка, маржа, EPS — /fund AMD"},
-    {"command": "journal", "description": "Недельные итоги идей вкл/выкл"},
-    {"command": "settings", "description": "Текущие настройки"},
-    {"command": "stop", "description": "Отписаться от сигналов"},
+    {"command": "stop", "description": "Отписаться от всего"},
 ]
 
 
@@ -166,52 +161,85 @@ def set_risk(sub: dict, arg: str) -> str:
     return f"✅ Риск на сделку: <b>${int(v)}</b>. В сигналах «Хаммер + бабочка» количество будет под эту сумму."
 
 
+def is_on(sub: dict, key: str) -> bool:
+    return bool(sub.get(key, True))
+
+
 def mode_text(sub: dict) -> str:
-    if not sub.get("ob", True):
-        ob = "📦 Ордер-блоки: <b>выключены</b> (включить — /ob)"
-    elif sub["only_new"]:
-        ob = "📦 Ордер-блоки: <b>только новые бычьи</b>"
-    else:
-        ob = "📦 Ордер-блоки: <b>бычьи</b> — новые и первое касание зоны"
-    wv = ("🌊 Волны Вульфа (бычьи): <b>включены</b>" if sub.get("wolfe", True)
-          else "🌊 Волны Вульфа: <b>выключены</b> (включить — /wolfe)")
-    dv = ("📉📈 Дивергенция RSI(9) 4H: <b>включена</b>" if sub.get("rsidiv", True)
-          else "📉📈 Дивергенция RSI: <b>выключена</b> (включить — /rsi)")
-    se = ("📅 Сезонность (пн и пт): <b>включена</b>" if sub.get("season", True)
-          else "📅 Сезонность: <b>выключена</b> (включить — /season)")
-    hm = ("🔨 Хаммер + бабочка — сигнал до закрытия недели, цена входа: <b>включён</b>" if sub.get("hammer", True)
-          else "🔨 Хаммер + бабочка: <b>выключен</b> (включить — /hammer)")
-    if sub.get("hammer", True):
-        hm += f"\n     риск на сделку: <b>${sub['risk']}</b>" if sub.get("risk") else "\n     риск на сделку не задан — /risk 500"
-    sc = ("🎯 SMC — возврат к пробою 4H, ожидание и вход: <b>включён</b>" if sub.get("smc", True)
-          else "🎯 SMC: <b>выключен</b> (включить — /smc)")
-    sm = ("🗡 Самурай — продажа путов (2 раза в день): <b>включён</b>" if sub.get("samurai", True)
-          else "🗡 Самурай: <b>выключен</b> (включить — /samurai)")
-    ma = ("📍 Касание SMA/EMA 200 — поддержка и сопротивление, дни и недели (по будням): <b>включено</b>" if sub.get("ma200", True)
-          else "📍 Касание 200-й средней: <b>выключено</b> (включить — /ma200)")
-    mk = ("🧭 Панель рынка — широта, термометр, компоненты SPX у средних (по будням): <b>включена</b>" if sub.get("market", True)
-          else "🧭 Панель рынка: <b>выключена</b> (включить — /market)")
-    er = ("📊 Отчёты — рассылка после открытия (по будням): <b>включена</b>" if sub.get("earnings", True)
-          else "📊 Отчёты: <b>выключены</b> (включить — /earnings_daily)")
-    jr = ("📒 Журнал идей — итоги раз в неделю (сб): <b>включён</b>" if sub.get("journal", True)
-          else "📒 Журнал идей: <b>выключен</b> (включить — /journal)")
-    return "\n".join((ob, wv, dv, se, hm, sc, sm, ma, mk, er, jr))
+    """Настройки: одна строка на функцию."""
+    out = ["⚙️ <b>Что присылает бот</b>", ""]
+    for key, icon, name, _, note, _ in FEATURES:
+        if key == "ob" and is_on(sub, "ob") and not sub.get("only_new", True):
+            note += " и первое касание"
+        out.append(f"{'✅' if is_on(sub, key) else '❌'} {icon} <b>{name}</b> — {note}")
+    risk = f"<b>${sub['risk']}</b>" if sub.get("risk") else "не задан, количество — на 1 бабочку"
+    return "\n".join(out + ["", f"💵 Риск на сделку (для хаммера): {risk}", "", "Нажмите кнопку, чтобы включить или выключить."])
 
 
-HELP = ("\n\nКоманды:\n/only_new — бычьи ордер-блоки: только новые\n/all — бычьи ордер-блоки: новые + первое касание\n(медвежьи и повторные касания — на сайте)\n"
-        "/ob — ордер-блоки вкл/выкл\n/wolfe — волны Вульфа вкл/выкл\n/rsi — дивергенция RSI вкл/выкл\n"
-        "/season — сезонность вкл/выкл\n/hammer — хаммер + бабочка вкл/выкл\n/risk 500 — хаммер: риск на сделку в $, количество под него\n"
-        "/smc — возврат к пробою 4H вкл/выкл\n/samurai — самурай (продажа путов) вкл/выкл\n/ma200 — касание 200-й средней вкл/выкл\n/market — панель рынка вкл/выкл\n"
-        "/earnings — отчёты сегодня: заложенный ход против истории\n/earnings_daily — рассылка по отчётам вкл/выкл\n/journal — недельные итоги идей вкл/выкл\n"
-        "/fund AMD — компания: выручка, маржа, EPS\n"
-        "/settings — текущие настройки\n/stop — отписаться\n\n🌐 Сайт: " + SITE_URL)
+def _btn(text: str, data: str) -> dict:
+    return {"text": text, "callback_data": data}
 
-WELCOME = ("✅ <b>Вы подписаны на сигналы ордер-блоков 4H</b>\n"
-           "Акции S&amp;P 500 и Nasdaq-100: ордер-блоки (LuxAlgo Smart Money Concepts) "
-           "и волны Вульфа — приходят отдельными сообщениями. "
-           "Сигналы приходят после закрытия 4H свечей: ≈20:40 и 23:10 по Кишинёву, пн–пт.\n"
-           "По понедельникам и пятницам — отчёт по сезонности: акции, которые в ближайшие недели "
-           "из года в год делают ход ≥10%.\n\n"
+
+def settings_kb(sub: dict) -> dict:
+    """Кнопки настроек. В кнопке записано, что получится после нажатия, поэтому двойное нажатие
+    и старое сообщение с настройками ничего не переключат наоборот."""
+    b = [_btn(f"{'✅' if is_on(sub, k) else '❌'} {name}", f"set:{k}:{0 if is_on(sub, k) else 1}") for k, _, name, *_ in FEATURES]
+    rows = [b[i:i + 2] for i in range(0, len(b), 2)]
+    if is_on(sub, "ob"):
+        touch = not sub.get("only_new", True)
+        rows.append([_btn(f"{'✅' if touch else '❌'} Первое касание ордер-блока", f"touch:{0 if touch else 1}")])
+    rows.append([_btn(f"💵 Риск на сделку: {'$' + str(sub['risk']) if sub.get('risk') else 'не задан'}", "risk")])
+    return {"inline_keyboard": rows}
+
+
+def risk_kb(sub: dict) -> dict:
+    b = [_btn(("• " if sub.get("risk") == v else "") + f"${v}", f"risk:{v}") for v in RISKS]
+    return {"inline_keyboard": [b[:2], b[2:], [_btn("Убрать", "risk:0"), _btn("← Назад", "menu")]]}
+
+
+RISK_TEXT = ("💵 <b>Риск на сделку</b>\nСколько вы готовы потерять на одной бабочке. Бот посчитает количество под эту сумму.\n\n"
+             "Выберите сумму или напишите свою: <code>/risk 300</code>")
+
+
+def set_feature(sub: dict, key: str, on: bool) -> str:
+    """Включить или выключить функцию; короткий ответ."""
+    sub[key] = on
+    _, icon, name, end, _, _ = BY_KEY[key]
+    word = ("включён" if not end else "включен" + end) if on else "выключен" + end
+    return f"{'✅' if on else '❌'} {icon} {name}: {word}"
+
+
+def feature_kb(sub: dict, key: str) -> dict:
+    on = is_on(sub, key)
+    return {"inline_keyboard": [[_btn("Выключить" if on else "Включить", f"cmd:{key}:{0 if on else 1}"), _btn("⚙️ Все настройки", "menu")]]}
+
+
+def touch_text(sub: dict) -> str:
+    return "✅ 📦 Ордер-блоки: " + ("только новые" if sub.get("only_new", True) else "новые и первое касание")
+
+
+def press(sub: dict, data: str) -> tuple:
+    """Нажатие кнопки: (короткая подсказка, новый текст сообщения, новые кнопки)."""
+    w = data.split(":")
+    if w[0] in ("set", "cmd") and len(w) == 3 and w[1] in BY_KEY:
+        tip = set_feature(sub, w[1], w[2] == "1")
+        return (tip, f"<b>{tip}</b>", feature_kb(sub, w[1])) if w[0] == "cmd" else (tip, mode_text(sub), settings_kb(sub))
+    if w[0] == "touch" and len(w) == 2:
+        sub["only_new"] = w[1] != "1"
+        return touch_text(sub), mode_text(sub), settings_kb(sub)
+    if w[0] == "risk" and len(w) == 2 and w[1].isdigit():
+        tip = re.sub(r"<[^>]+>", "", set_risk(sub, w[1]))
+        return tip, mode_text(sub), settings_kb(sub)
+    if w[0] == "risk":
+        return "", RISK_TEXT, risk_kb(sub)
+    return "", mode_text(sub), settings_kb(sub)
+
+
+HELP = ("\n\n/settings — что присылать и риск на сделку\n/earnings — отчёты сегодня\n/fund AMD — карточка компании\n/stop — отписаться"
+        "\n\n🌐 Сайт: " + SITE_URL)
+
+WELCOME = ("✅ <b>Вы подписаны</b>\nБот ищет идеи по акциям США и присылает их после проверки рынка. "
+           "Сигналы 4H приходят после закрытия свечей: ≈20:40 и 23:10 по Кишинёву, пн–пт.\n"
            "⚠️ Это не инвестиционная рекомендация.\n\n")
 
 
@@ -291,6 +319,25 @@ def fund_text(t: str) -> str:
 LAST_UPDATES = 0
 
 
+def _on_button(token: str, subs: dict, q: dict) -> None:
+    """Нажатие кнопки под сообщением: меняем настройку и само сообщение."""
+    m = q.get("message") or {}
+    cid = str((m.get("chat") or {}).get("id"))
+    sub = subs.get(cid)
+    tip, text, kb = press(sub, str(q.get("data") or "")) if sub else ("Сначала подпишитесь — /start", None, None)
+    try:
+        api(token, "answerCallbackQuery", callback_query_id=q["id"], text=tip[:190])
+    except Exception as e:                               # старое нажатие Telegram уже не ждёт — не страшно
+        log.info("answerCallbackQuery: %s", str(e).replace(token, "***"))
+    if text and m.get("message_id"):
+        try:
+            api(token, "editMessageText", chat_id=cid, message_id=m["message_id"], text=text, parse_mode="HTML",
+                disable_web_page_preview=True, reply_markup=kb)
+        except Exception as e:
+            if "not modified" not in str(e):
+                log.warning("editMessageText …%s: %s", cid[-3:], str(e).replace(token, "***"))
+
+
 def process_updates(token: str, poll: int = 0) -> dict:
     """Читает новые сообщения боту и выполняет команды подписчиков. Возвращает настройки.
     poll — сколько секунд ждать новых сообщений (long polling Telegram), 0 — забрать то, что есть."""
@@ -301,7 +348,7 @@ def process_updates(token: str, poll: int = 0) -> dict:
         return st
     try:
         ups = api(token, "getUpdates", offset=st["offset"] + 1 if st["offset"] else None, timeout=poll,
-                  allowed_updates=["message", "my_chat_member"])
+                  allowed_updates=["message", "my_chat_member", "callback_query"])
         LAST_UPDATES = len(ups)
     except Exception as e:
         log.warning("getUpdates: %s", e)
@@ -318,6 +365,10 @@ def process_updates(token: str, poll: int = 0) -> dict:
                 subs.pop(cid, None)
             continue
 
+        if u.get("callback_query"):
+            _on_button(token, subs, u["callback_query"])
+            continue
+
         m = u.get("message") or {}
         ch = m.get("chat") or {}
         if ch.get("type") != "private":
@@ -326,79 +377,53 @@ def process_updates(token: str, poll: int = 0) -> dict:
         words = (m.get("text") or "").strip().split()
         cmd = words[0].split("@")[0].lower() if words else ""
         sub = subs.get(cid)
+        kb = None
 
         arg = re.sub(r"[^A-Z0-9-]", "", words[1].upper().replace(".", "-"))[:10] if len(words) > 1 else ""
         if cmd in ("/fund", "/компания"):
             reply = fund_text(arg) if arg else "Напишите тикер: <code>/fund AMD</code>"
         elif cmd in ("/risk", "/риск"):
-            reply = set_risk(sub, " ".join(words[1:])) if sub else "Сначала подпишитесь — /start"
+            if sub and len(words) == 1:
+                reply, kb = RISK_TEXT, risk_kb(sub)
+            else:
+                reply = set_risk(sub, " ".join(words[1:])) if sub else "Сначала подпишитесь — /start"
         elif cmd == "/start":
             if not sub:
                 sub = subs[cid] = {"only_new": True, "name": ch.get("first_name", ""),
                                    "since": str(date.today())}
                 st.setdefault("owner", cid)
-            reply = WELCOME + mode_text(sub) + HELP
+            reply, kb = WELCOME + mode_text(sub) + HELP, settings_kb(sub)
         elif cmd == "/stop":
             if sub:
                 subs.pop(cid, None)
                 reply = "🔕 Вы отписаны. Чтобы снова получать сигналы — /start"
             else:
                 reply = "Вы и так не подписаны. Подписаться — /start"
-        elif cmd in ("/only_new", "/onlynew", "/new", "/all", "/все", "/settings", "/status",
-                     "/wolfe", "/вульф", "/rsi", "/дивергенция", "/ob", "/season", "/сезон", "/hammer", "/хаммер", "/smc", "/samurai", "/самурай", "/ma200",
-                     "/market", "/рынок", "/earnings", "/отчёты", "/отчеты", "/earnings_daily", "/journal", "/журнал"):
+        elif cmd in ("/earnings", "/отчёты", "/отчеты"):
+            reply = earnings_text() if sub else "Сначала подпишитесь — /start"
+        elif cmd in ("/only_new", "/onlynew", "/new", "/all", "/все", "/settings", "/status", "/help") or cmd in BY_CMD:
             if not sub:
                 reply = "Сначала подпишитесь — /start"
-            elif cmd in ("/settings", "/status"):
-                reply = mode_text(sub) + HELP
-            elif cmd in ("/wolfe", "/вульф"):
-                sub["wolfe"] = not sub.get("wolfe", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd in ("/rsi", "/дивергенция"):
-                sub["rsidiv"] = not sub.get("rsidiv", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd in ("/season", "/сезон"):
-                sub["season"] = not sub.get("season", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd in ("/samurai", "/самурай"):
-                sub["samurai"] = not sub.get("samurai", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd == "/ma200":
-                sub["ma200"] = not sub.get("ma200", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd in ("/earnings", "/отчёты", "/отчеты"):
-                reply = earnings_text()
-            elif cmd == "/earnings_daily":
-                sub["earnings"] = not sub.get("earnings", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd in ("/market", "/рынок"):
-                sub["market"] = not sub.get("market", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd in ("/journal", "/журнал"):
-                sub["journal"] = not sub.get("journal", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd == "/smc":
-                sub["smc"] = not sub.get("smc", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd in ("/hammer", "/хаммер"):
-                sub["hammer"] = not sub.get("hammer", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
-            elif cmd == "/ob":
-                sub["ob"] = not sub.get("ob", True)
-                reply = "✅ Готово.\n" + mode_text(sub)
+            elif cmd in ("/settings", "/status", "/help"):
+                reply, kb = mode_text(sub), settings_kb(sub)
+            elif cmd in BY_CMD:                              # команда функции переключает её
+                k = BY_CMD[cmd]
+                reply, kb = f"<b>{set_feature(sub, k, not is_on(sub, k))}</b>", feature_kb(sub, k)
             else:
                 sub["only_new"] = cmd not in ("/all", "/все")
                 sub["ob"] = True
-                reply = "✅ Готово.\n" + mode_text(sub)
+                reply = f"<b>{touch_text(sub)}</b>"
         elif not sub:
             reply = "Чтобы получать сигналы ордер-блоков — /start"
         else:
             reply = None                                     # обычный текст подписчика — молчим
         if reply:
-            for part in chunks(reply):                       # длинный ответ (/earnings) — несколькими сообщениями
+            parts = chunks(reply)                            # длинный ответ (/earnings) — несколькими сообщениями
+            for n, part in enumerate(parts):
+                extra = {"reply_markup": kb} if kb and n == len(parts) - 1 else {}
                 try:
                     api(token, "sendMessage", chat_id=cid, text=part, parse_mode="HTML",
-                        disable_web_page_preview=True)
+                        disable_web_page_preview=True, **extra)
                 except Exception as e:
                     log.warning("sendMessage …%s: %s", cid[-3:], str(e).replace(token, "***"))
     if ENC_FILE.exists() and _fernet() is not None:
@@ -510,17 +535,30 @@ def commit_settings() -> None:
     log.warning("настройки не отправлены в репозиторий — повторю при следующем изменении")
 
 
+def _code() -> str:
+    """Отпечаток кода, который держит в памяти эта смена."""
+    import hashlib
+    h = hashlib.sha256()
+    for n in ("tg.py", "scheduler.py", "nyse.py", "hammer_slots.py", "smc_slots.py"):
+        f = BASE / n
+        h.update(f.read_bytes() if f.exists() else b"")
+    return h.hexdigest()
+
+
 def loop(token: str, minutes: float) -> None:
     """Бот отвечает на команды почти сразу: long polling Telegram в течение minutes минут.
     Раньше команды обрабатывались только при запуске по расписанию, а GitHub запускал его раз в несколько часов."""
     import scheduler
     sched = scheduler.Scheduler()
     end = time.time() + minutes * 60
-    last_pull = 0.0
+    last_pull, code = 0.0, _code()
     while time.time() < end - 60:
         if time.time() - last_pull > 300:           # свежие данные для /earnings, /fund и т.п.
             _git("pull", "-q", "--rebase", "--autostash", "-X", "theirs")
             last_pull = time.time()
+            if _code() != code:                      # вышла новая версия — заканчиваем, следующая смена стартует с ней
+                log.info("код бота обновлён — перезапуск")
+                return
         try:
             sched.tick()
         except Exception as e:                       # планировщик не должен мешать командам

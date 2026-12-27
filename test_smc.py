@@ -91,4 +91,4 @@ def test_journal_and_command():
     J.collect_smc(b, dict(entries=[dict(E, st="done", res=2.4, end="2027-01-10")]))
     s = next(s for s in J.stats(b.ideas) if s["k"] == "smc")
     assert s["n"] == 1 and s["avg"] == 2.4 and "now" not in b.ideas[0]
-    assert "SMC" in tg.mode_text(dict(only_new=True)) and "выключен" in tg.mode_text(dict(only_new=True, smc=False))
+    assert "SMC" in tg.mode_text(dict(only_new=True)) and "❌ 🎯 <b>SMC" in tg.mode_text(dict(only_new=True, smc=False))
