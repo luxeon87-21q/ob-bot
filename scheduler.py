@@ -20,6 +20,7 @@ import requests
 
 import hammer_slots
 import nyse
+import smc_slots
 
 CACHE = Path(__file__).resolve().parent / "cache"
 ET = ZoneInfo("America/New_York")
@@ -75,6 +76,9 @@ def due(now: datetime) -> list:
         h = _load("hammer.json")
         if s[0] == "pre" or (h.get("rows") and h.get("week") and hammer_slots.week_live(h["week"], d)):
             out.append(("hammer_live.yml", s[1]))
+    s = smc_slots.slot(d, hm)                         # SMC-ретест: раз в час и после закрытия свечей 4H
+    if s and _load("smc.json").get("slot") != s:
+        out.append(("smc.yml", s))
     return out
 
 

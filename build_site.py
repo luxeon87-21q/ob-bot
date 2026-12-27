@@ -96,9 +96,9 @@ def build(s: dict, telegram: bool, site_only: bool = False) -> None:
 
     shutil.copy(bot.SNAPSHOT_FILE, SITE / "data" / "snapshot.json")
     (SITE / "options.html").write_text((BASE / "static" / "options.html").read_text(encoding="utf-8"), encoding="utf-8")
-    for name in ("trader.js", "journal.js"):
+    for name in ("trader.js", "journal.js", "smc.js"):
         shutil.copy(BASE / "static" / name, SITE / name)
-    for name in ("seasonal.json", "hammer.json", "hammer_live.json", "hammer_backtest.json", "samurai.json", "ratio.json", "optscreen.json", "ma200.json", "market.json", "earnings.json", "fund.json", "trader.json", "journal.json", "rsidiv_test.json"):
+    for name in ("seasonal.json", "hammer.json", "hammer_live.json", "hammer_backtest.json", "samurai.json", "ratio.json", "optscreen.json", "ma200.json", "market.json", "earnings.json", "fund.json", "trader.json", "journal.json", "smc.json", "rsidiv_test.json"):
         f = BASE / "cache" / name
         if f.exists():
             shutil.copy(f, SITE / "data" / name)

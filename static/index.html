@@ -266,6 +266,7 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
       <button data-v="screener">Скринер</button>
       <button data-v="season">Сезонность</button>
       <button data-v="hammer">Хаммер</button>
+      <button data-v="smc" title="Слом структуры, сильный пробой 4H и вход на возврате к уровню">SMC</button>
       <button data-v="samurai">Самурай</button>
       <button data-v="ratio" title="Пут-ратио диагональ под отчёт: −2 ближних пута / +4 дальних ниже, поиск страйков и калькулятор">Пут-ратио</button>
       <button data-v="ma200" title="Откаты к растущей средней: недели — все, дни и месяцы — только средние с отскоками ≥ 60%">Скользящие</button>
@@ -652,6 +653,7 @@ td.better{color:var(--bull);font-weight:600} td.worse{color:var(--bear);font-wei
   </section>
 
   <!-- СВОЯ СКОЛЬЗЯЩАЯ -->
+  <section class="view" id="v-smc"></section>
   <section class="view" id="v-journal"></section>
   <section class="view" id="v-ma200">
     <div class="toolbar">
@@ -807,6 +809,7 @@ function staticPath(p) {
   if (p.startsWith('/api/earnings')) return 'data/earnings.json';
   if (p.startsWith('/api/fund')) return 'data/fund.json';
   if (p.startsWith('/api/trader')) return 'data/trader.json';
+  if (p.startsWith('/api/smc')) return 'data/smc.json';
   if (p.startsWith('/api/journal')) return 'data/journal.json';
   if (p.startsWith('/api/rsidiv_test')) return 'data/rsidiv_test.json';
   if (p.startsWith('/api/hammer_live')) return 'data/hammer_live.json';
@@ -847,13 +850,14 @@ function show(v) {
   if (v === 'market') requestAnimationFrame(renderMarketCharts);
   if (v === 'trader' && window.trShow) window.trShow();
   if (v === 'journal' && window.jrShow) window.jrShow();
+  if (v === 'smc' && window.smShow) window.smShow();
 }
 $$('#tabs button').forEach(b => b.onclick = () => { location.hash = b.dataset.v; });
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('chart/')) { show('chart'); loadChart(h.slice(6)); }
   else if (h.startsWith('fund/')) { show('fund'); loadFund(h.slice(5)); }
-  else show(['signals', 'market', 'earnings', 'fund', 'wolfe', 'rsidiv', 'screener', 'season', 'hammer', 'samurai', 'ratio', 'ma200', 'trader', 'journal', 'chart'].includes(h) ? h : 'signals');
+  else show(['signals', 'market', 'earnings', 'fund', 'wolfe', 'rsidiv', 'screener', 'season', 'hammer', 'samurai', 'ratio', 'ma200', 'trader', 'journal', 'smc', 'chart'].includes(h) ? h : 'signals');
 }
 window.addEventListener('hashchange', route);
 const openChart = t => { location.hash = 'chart/' + t; };
@@ -862,10 +866,10 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('ob.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('ob.' + k, JSON.stringify(v)); } catch (e) {} },
 };
-function chipGroup(sel, onChange) {
+function chipGroup(sel, onChange, def = 'all') {
   const g = $(sel), key = 'chip' + sel;
-  let val = store.get(key, 'all');
-  if (!g.querySelector(`.chip[data-f="${val}"]`)) val = 'all';
+  let val = store.get(key, def);
+  if (!g.querySelector(`.chip[data-f="${val}"]`)) val = def;
   const paint = () => g.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x.dataset.f === val));
   paint();
   g.querySelectorAll('.chip').forEach(c => c.onclick = () => { val = c.dataset.f; store.set(key, val); paint(); onChange(); });
@@ -2203,5 +2207,6 @@ setInterval(refreshStatus, STATIC ? 30000 : 4000);
 </script>
 <script src="trader.js"></script>
 <script src="journal.js"></script>
+<script src="smc.js"></script>
 </body>
 </html>

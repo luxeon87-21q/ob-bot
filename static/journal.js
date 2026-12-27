@@ -39,6 +39,7 @@
   function plan(x) {
     const f = v => fmt(v);
     if (x.k === 'ob_new') return `лимит ${f(x.edge)}, стоп ${f(x.stop)}`;
+    if (x.k.startsWith('smc')) return `вход ${f(x.e)}, стоп ${f(x.stop)}, цель ${f(x.tgt)}`;
     if (x.k === 'wolfe') return `стоп ${f(x.stop)}, цель ${f(x.tgt)}`;
     if (x.k.startsWith('ma_')) return `${esc(x.ma)}, стоп ${f(x.stop)}`;
     if (x.stop) return `стоп ${f(x.stop)}`;

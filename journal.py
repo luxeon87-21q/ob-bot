@@ -63,6 +63,9 @@ RULES = {
     "earn_buy": ("Отчёт: опционы дешевле истории", "%", "куплен стрэддл: фактический ход минус заложенный, % от цены акции"),
     "hammer": ("Хаммер + бабочка", "%", "первая бабочка из списка, держим до экспирации; покупаем по аску, продаём по биду, "
                                        "плюс комиссии; % от уплаченной цены"),
+    "smc": ("SMC: возврат к пробою, цель от 1,5R", "R", "лимит на зоне пробоя 4H, стоп — под пробойным баром, цель — прошлая вершина, срок от 35 дней"),
+    "smc_low": ("SMC: цель ближе 1,5R", "R", "то же, но до прошлой вершины меньше 1,5R; в Telegram не приходит"),
+    "smc_vol": ("SMC: откат на большом объёме", "R", "то же, но откат шёл на объёме от 0,8 пробойного бара; по правилам не вход"),
 }
 
 
@@ -267,6 +270,17 @@ def collect_live(b: Book, d: dict) -> None:
         f = next((f for f in r["flies"] if f["exp"] == x["till"] and f["kl"] == x["kl"] and f["km"] == x["km"]), None)
         if f and f.get("now") and (f.get("mid") or 0) > 0.01:
             x.update(buy=round(min(f["now"], f["width"]) + OPT_FEE, 3), cost=f["mid"], live=1)
+
+
+def collect_smc(b: Book, d: dict) -> None:
+    """Входы SMC-сканера: записаны и посчитаны в smc.py (cache/smc.json), здесь только переносятся."""
+    for r in d.get("entries", []):
+        i = f"smc|{r['id']}"
+        b.add(dict(id=i, k={"main": "smc", "low": "smc_low"}.get(r["kind"], "smc_vol"), t=r["t"], day=r["day"], px=r["e"],
+                   e=r["e"], stop=r["stop"], tgt=r["t1"], ext=1))
+        x = b.by_id[i]
+        x.pop("now", None)
+        x.update({k: r[k] for k in ("st", "res", "end", "now") if r.get(k) is not None})
 
 
 # ======================================================================== итоги
@@ -632,11 +646,15 @@ def main():
     collect(b, since)
     if any(x["k"] == "hammer" and "buy" not in x for x in b.ideas):
         log.info("издержки бабочек дописаны: %d", add_fly_costs(b.ideas, snapshots("hammer", START)))
+    try:
+        collect_smc(b, json.loads((BASE / "cache" / "smc.json").read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        pass
     last_day = last_closed_day(now)
     for x in b.ideas:
         if x["k"] == "ratio" and x["st"] == "done" and x.get("mark") == "intrinsic":
             x["st"] = "est"
-    act = [x for x in b.ideas if x["st"] in ("open", "wait")]
+    act = [x for x in b.ideas if x["st"] in ("open", "wait") and not x.get("ext")]
     log.info("идей %d, в работе %d", len(b.ideas), len(act))
 
     t4 = sorted({x["t"] for x in act if "bar" in x})

@@ -21,6 +21,7 @@ def at(s):
 @pytest.fixture
 def cache(tmp_path, monkeypatch):
     monkeypatch.setattr(scheduler, "CACHE", tmp_path)
+    monkeypatch.setattr(scheduler.smc_slots, "slot", lambda d, hm: None)      # у SMC своя проверка ниже
 
     def put(name, **d):
         (tmp_path / name).write_text(json.dumps(d))
@@ -99,3 +100,11 @@ def test_journal_after_ma_and_weekly(cache):
     assert "journal.yml" not in names("2026-12-24T17:00") and "journal.yml" in names("2026-12-26T05:30")
     cache("journal.json", last_day="2026-12-24", sent="2026-52")
     assert "journal.yml" not in names("2026-12-26T05:30")
+
+
+def test_smc_hourly(tmp_path, monkeypatch):
+    monkeypatch.setattr(scheduler, "CACHE", tmp_path)
+    assert ("smc.yml", "2026-12-28-1005") in scheduler.due(at("2026-12-28T10:06"))
+    (tmp_path / "smc.json").write_text(json.dumps(dict(slot="2026-12-28-1005")))
+    assert "smc.yml" not in names("2026-12-28T11:00") and "smc.yml" in names("2026-12-28T11:06")
+    assert "smc.yml" not in names("2027-01-01T11:06")
