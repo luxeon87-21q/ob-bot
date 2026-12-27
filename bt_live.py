@@ -34,7 +34,7 @@ def scan(t,h1,d,loose=False,log=None):
                     ps=[s for s in SH if s>arm['wl']]; L=max([h[arm['lh']]]+[h[s] for s in ps[-1:]])
                     rg=h[i]-l[i]
                     if c[i]>L and rg>0:
-                        t1=(c[i]-L)>=.3*tr[i]; t2=tr[i]>=1.2*atr[i-1] and c[i]-o[i]>=.6*rg and h[i]-c[i]<=.2*rg; t3=v[i]>=1.5*av[i]
+                        t1=(c[i]-L)>=.3*tr[i]; t2=tr[i]>=1.2*atr[i-1] and c[i]-o[i]>=.6*rg and h[i]-c[i]<=.2*rg; t3=v[i]>=.5*av[i]
                         if log is not None: log.append((str(ix[i]),round(L,2),[round(float(z[i]),2) for z in(o,h,l,c)],round(v[i]/av[i],2),round(tr[i]/atr[i-1],2),boll(t1),boll(t2),boll(t3)))
                         if t1 and t2 and t3:
                             f('3 пробойный бар')
@@ -47,7 +47,7 @@ def scan(t,h1,d,loose=False,log=None):
                                     if j>k+2 and away and l[j]<=top:
                                         tests+=1; ih=mx; r=v[ih+1:j] ; vol=(r.mean()<.8*v[k]) if len(r) else True
                                         g='B' if tests==1 else 'A'; e=min(o[j],top); WH=h[ih]-l[wl]
-                                        if e>st: out.append(dict(t=t,g=g,k=k,j=j,d=str(ix[j]),kd=str(ix[k]),wd=str(ix[wl]),L=round(L,3),poc=round(poc,3),top=round(top,3),bot=round(bot,3),e=e,st=st,ih=float(h[ih]),wl=float(l[wl]),WH=float(WH),bars=int(ih-wl),days=(ix[ih]-ix[wl]).days,vol=boll(vol),atr=float(atr[j-1])))
+                                        if e>st: out.append(dict(t=t,vr=round(float(v[k]/av[k]),2),g=g,k=k,j=j,d=str(ix[j]),kd=str(ix[k]),wd=str(ix[wl]),L=round(L,3),poc=round(poc,3),top=round(top,3),bot=round(bot,3),e=e,st=st,ih=float(h[ih]),wl=float(l[wl]),WH=float(WH),bars=int(ih-wl),days=(ix[ih]-ix[wl]).days,vol=boll(vol),atr=float(atr[j-1])))
                                         away=False; base=h[ih]
                                         if tests>=2: break
                                     if c[j]<l[k]: break
