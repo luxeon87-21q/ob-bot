@@ -289,7 +289,8 @@ def call_spread(t: str, e: float, t1: float, day: str) -> dict:
     try:
         import seasonal
         ed = seasonal.next_earnings(t)
-        out["earn"] = ed.isoformat() if ed else None
+        till = (out.get("spread") or {}).get("exp") or str((pd.Timestamp(day) + pd.Timedelta(days=DTE[1])).date())
+        out["earn"] = ed.isoformat() if ed and str(ed)[:10] <= till else None      # после экспирации отчёт не важен
     except Exception:
         out["earn"] = None
     return out
