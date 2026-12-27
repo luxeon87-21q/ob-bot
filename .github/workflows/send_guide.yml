@@ -1,0 +1,33 @@
+name: Разослать инструкцию
+
+on:
+  workflow_dispatch:
+    inputs:
+      send:
+        description: 'Отправить всем подписчикам (иначе — только проверка)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: send-guide
+  cancel-in-progress: false
+
+env:
+  TG_STATE_KEY: ${{ secrets.TG_STATE_KEY }}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests cryptography
+      - env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: python send_guide.py ${{ inputs.send && '--send' || '' }}
