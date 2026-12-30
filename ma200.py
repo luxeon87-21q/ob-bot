@@ -340,9 +340,13 @@ def touch200(df: pd.DataFrame, P: Params, tf: str, side: str = "sup") -> Optiona
         return None
     sg = 1 if side == "sup" else -1
     tip = l if side == "sup" else h                 # край свечи, обращённый к средней
-    hit = []
+    hit, both = [], []
+    s = TFP[tf]["slope"]
     for kind in T200:
         m = moving(df["close"], kind, 200)
+        x = dict(ma=f"{kind} 200", val=round(float(m[-1]), 4), above=bool(c[-1] >= m[-1]),
+                 dist=round(float(c[-1] / m[-1] - 1) * 100, 2), up=bool(n > 200 + s and m[-1] > m[-1 - s]))
+        both.append(x)
         if not (sg * (tip[-1] - m[-1]) <= 0 and sg * (c[-2] - m[-2]) > 0):
             continue
         fresh = True
@@ -353,13 +357,11 @@ def touch200(df: pd.DataFrame, P: Params, tf: str, side: str = "sup") -> Optiona
             if sg * (c[j] - m[j]) > P.rearm_atr * at[j]:
                 break
         if fresh:
-            s = TFP[tf]["slope"]
-            hit.append(dict(ma=f"{kind} 200", val=round(float(m[-1]), 4), above=bool(c[-1] >= m[-1]),
-                            dist=round(float(c[-1] / m[-1] - 1) * 100, 2), up=bool(n > 200 + s and m[-1] > m[-1 - s])))
+            hit.append(x)
     if not hit:
         return None
     return dict(tf=tf, side=side, bar=str(df.index[-1].date()), price=round(float(c[-1]), 4), low=round(float(l[-1]), 4),
-                atr=round(float(at[-1]), 4), hits=hit)
+                atr=round(float(at[-1]), 4), hits=hit, mas=both)
 
 
 def key200(r: dict) -> str:
@@ -414,8 +416,11 @@ def aligned(r: dict) -> bool:
 
 
 def result_text(r: dict) -> str:
-    """Что произошло, словами: «пришла сверху на EMA 200 (169.85↗) и закрылась выше»."""
-    ma = lambda x: f"{x['ma']} ({x['val']:.2f}{'↗' if x['up'] else '↘'})"
+    """Что произошло, словами: «пришла сверху на EMA 200, закрылась выше» и строкой ниже — обе средние:
+    SMA и EMA часто расходятся, и без второй непонятно, почему на своём графике касания не видно."""
+    num = lambda x: f"{x['val']:.2f}{'↗' if x['up'] else '↘'}"
+    both = r.get("mas") or []                       # в старых сохранённых касаниях второй средней нет
+    ma = lambda x: x["ma"] if both else f"{x['ma']} ({num(x)})"
     end = lambda x: f"закрылась <b>{'выше' if x['above'] else 'ниже'}</b>"
     hs = r["hits"]
     came = "сверху" if side_of(r) == "sup" else "снизу"
@@ -423,6 +428,8 @@ def result_text(r: dict) -> str:
         t = f"пришла {came} на {' и '.join(ma(x) for x in hs)}, {end(hs[0])}"
     else:
         t = f"пришла {came}: " + "; ".join(f"{ma(x)} — {end(x)}" for x in hs)
+    if both:
+        t += "\n   " + " · ".join(f"{x['ma']}: {num(x)} (цена {'выше' if x['above'] else 'ниже'} на {abs(x['dist']):.1f}%)" for x in both)
     for o in r.get("ob", []):
         t += (f"\n   + {'🟩 бычий' if o['side'] == 'bull' else '🟥 медвежий'} ордер-блок (дни) "
               f"{o['btm']:.2f}–{o['top']:.2f}" + (", swing" if o["kind"] == "swing" else ""))

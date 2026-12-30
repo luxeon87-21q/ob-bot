@@ -139,3 +139,13 @@ def test_ob_at_touch_only_zones_at_price(monkeypatch):
     got = ma200.ob_at_touch(frame([(118, 119, 100, 115)]), dict(hits=[dict(val=104.0)]))
     assert [(o["side"], o["kind"]) for o in got] == [("bull", "swing")]
     assert ma200.ob_at_touch(frame([(118, 119, 116, 117)]), dict(hits=[dict(val=82.0)]))[0]["top"] == 85      # 200-я внутри зоны
+
+
+def test_both_averages_always_shown():
+    """Касание одной средней — в сообщении видны обе, с расстоянием от цены."""
+    r = ma200.touch200(frame([(118, 119, 100, 115)]), P, "D")
+    assert [x["ma"] for x in r["mas"]] == ["SMA 200", "EMA 200"] and all(h in r["mas"] for h in r["hits"])
+    mas = [dict(ma="SMA 200", val=69.4164, above=False, up=False, dist=-0.79), dict(ma="EMA 200", val=65.2, above=True, up=True, dist=5.63)]
+    t = ma200.result_text(dict(side="sup", hits=mas[:1], mas=mas, ob=[]))
+    assert t == ("пришла сверху на SMA 200, закрылась <b>ниже</b>\n"
+                 "   SMA 200: 69.42↘ (цена ниже на 0.8%) · EMA 200: 65.20↗ (цена выше на 5.6%)")
