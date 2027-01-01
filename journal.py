@@ -555,7 +555,8 @@ def build_message(res: dict) -> str:
 
 
 # ======================================================================== цены
-def fetch_daily(tickers: List[str], start: str) -> Dict[str, pd.DataFrame]:
+def fetch_daily(tickers: List[str], start: str, adjust: bool = False) -> Dict[str, pd.DataFrame]:
+    """Дневные свечи Yahoo. adjust — прошлые цены с поправкой на дивиденды."""
     import yfinance as yf
     out: Dict[str, pd.DataFrame] = {}
     for part in [tickers[i:i + 100] for i in range(0, len(tickers), 100)]:
@@ -564,7 +565,7 @@ def fetch_daily(tickers: List[str], start: str) -> Dict[str, pd.DataFrame]:
             if not todo:
                 break
             try:
-                raw = yf.download(todo, start=start, interval="1d", group_by="ticker", auto_adjust=False,
+                raw = yf.download(todo, start=start, interval="1d", group_by="ticker", auto_adjust=adjust,
                                   threads=True, progress=False)
             except Exception as e:
                 log.warning("цены %s…: %s", todo[:3], e)

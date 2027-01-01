@@ -309,11 +309,11 @@ def ob_list(df: pd.DataFrame, k: int = 6) -> List[dict]:
 # ======================================================================== касание 200-й (рассылка в Telegram)
 T200 = ("SMA", "EMA")
 T200_KEY = "_t200"
-T200_FAR = {"W": 1.30, "D": 1.06}      # предварительный отбор по ценам с дивидендами: их средняя ниже обычной
+T200_FAR = {"W": 1.30, "D": 1.06}      # предварительный отбор с запасом: кэш свечей может чуть отличаться от свежих цен
 
 
 def near200(df: pd.DataFrame, tf: str) -> bool:
-    """Грубый отсев: может ли свеча касаться 200-й на обычных (без поправки на дивиденды) ценах."""
+    """Грубый отсев: может ли свеча касаться 200-й (с запасом)."""
     if len(df) < 202:
         return False
     for kind in T200:
@@ -369,9 +369,10 @@ def key200(r: dict) -> str:
 
 
 def find200(cand: List[str], P: Params, now: pd.Timestamp) -> List[dict]:
-    """Точная проверка кандидатов на обычных ценах — как на графике TradingView."""
+    """Точная проверка кандидатов на свежих ценах с поправкой на дивиденды — как на графике приложения Denis
+    (moomoo). На графике TradingView без «Adj» средние у дивидендных акций чуть выше."""
     import journal
-    px = journal.fetch_daily([t.replace(".", "-") for t in cand], f"{now.year - P.years}-01-01") if cand else {}
+    px = journal.fetch_daily([t.replace(".", "-") for t in cand], f"{now.year - P.years}-01-01", adjust=True) if cand else {}
     if len(px) < 0.7 * len(cand):
         raise RuntimeError(f"цены для касаний 200-й: только {len(px)} из {len(cand)}")
     out = []
@@ -380,6 +381,9 @@ def find200(cand: List[str], P: Params, now: pd.Timestamp) -> List[dict]:
         if d is None:
             continue
         d = d[(d["open"] > 0) & (d["low"] > 0)].assign(volume=0.0)
+        if len(cand) <= 10 and len(d) >= 200:       # проверка отдельных тикеров: сверить цифры с графиком
+            log.info("%s: закрытие %.2f, SMA 200 %.2f, EMA 200 %.2f", t, d["close"].iloc[-1],
+                     *(moving(d["close"], k, 200)[-1] for k in T200))
         for tf, f in (("W", weekly(d, now)[0]), ("D", d)):
             for side in ("sup", "res"):
                 r = touch200(f, P, tf, side)
@@ -438,7 +442,7 @@ def result_text(r: dict) -> str:
 
 def build_message200(rows: List[dict], top: int = 40) -> str:
     lines = ["📍 <b>Касание 200-й средней</b>",
-             "<i>SMA/EMA 200, дни и недели. 🔥 — у цены ещё и дневной ордер-блок в ту же сторону (бычий у поддержки, "
+             "<i>SMA/EMA 200, дни и недели, цены с поправкой на дивиденды. 🔥 — у цены ещё и дневной ордер-блок в ту же сторону (бычий у поддержки, "
              "медвежий у сопротивления), такие идут первыми. ⭐ — касание на обоих графиках. ↗ / ↘ — куда идёт средняя.</i>"]
     for side, title in (("sup", "🟢 ПОДДЕРЖКА — цена пришла сверху"), ("res", "🔴 СОПРОТИВЛЕНИЕ — цена пришла снизу")):
         part = [r for r in rows if side_of(r) == side]

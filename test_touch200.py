@@ -149,3 +149,14 @@ def test_both_averages_always_shown():
     t = ma200.result_text(dict(side="sup", hits=mas[:1], mas=mas, ob=[]))
     assert t == ("пришла сверху на SMA 200, закрылась <b>ниже</b>\n"
                  "   SMA 200: 69.42↘ (цена ниже на 0.8%) · EMA 200: 65.20↗ (цена выше на 5.6%)")
+
+
+def test_find200_uses_dividend_adjusted_prices(monkeypatch):
+    asked = []
+    def fetch(tickers, start, adjust=False):
+        asked.append(adjust)
+        return {"A": frame([(118, 119, 100, 115)])}
+    monkeypatch.setattr(journal, "fetch_daily", fetch)
+    got = ma200.find200(["A"], P, pd.Timestamp("2026-12-31 17:00", tz="America/New_York"))
+    assert asked == [True] and any(r["tf"] == "D" and r["side"] == "sup" for r in got)
+    assert "с поправкой на дивиденды" in ma200.build_message200([dict(got[0], new=True)])
